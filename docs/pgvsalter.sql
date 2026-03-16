@@ -1,65 +1,217 @@
 -- ================================================================
--- Hilfsfunktion: führt DDL auf der Originaltabelle aus.
--- SECURITY INVOKER — läuft im Kontext des aufrufenden Users,
--- der Owner der Tabelle sein muss.
+-- Hilfsfunktion: synchronisiert Log-Tabelle, erstellt Views und
+-- Trigger neu. Läuft als versions (SECURITY DEFINER) — hat Rechte
+-- auf Log-Tabelle und versions-Schema.
 -- ================================================================
-CREATE OR REPLACE FUNCTION versions._pgvsalter_ddl(
-    _schema  text,
-    _table   text,
-    _ddl     text)
+CREATE OR REPLACE FUNCTION versions._pgvsalter_sync(
+    _schema         text,
+    _table          text,
+    _ddl_action     text,
+    _col_name       text,
+    _col_new_name   text,
+    _col_type       text)
     RETURNS void
     LANGUAGE plpgsql
     VOLATILE
-    SECURITY INVOKER
+    SECURITY DEFINER
     PARALLEL UNSAFE
     COST 100
 AS $$
+DECLARE
+    versionView     TEXT;
+    versionLogTable TEXT;
+    myPkeyRec       record;
+    myPkeyRaw       TEXT;
+    attributes      record;
+    fields          TEXT := '';
 BEGIN
-    EXECUTE format('ALTER TABLE %I.%I %s', _schema, _table, _ddl);
-END;
-$$;
+    versionView     := format('%I.%I',       _schema, _table || '_version');
+    versionLogTable := format('versions.%I', _schema || '_' || _table || '_version_log');
 
-ALTER FUNCTION versions._pgvsalter_ddl(text, text, text)
-    OWNER TO versions;
-ALTER FUNCTION versions._pgvsalter_ddl(text, text, text)
-    SET search_path = pg_catalog, public, versions;
-GRANT EXECUTE ON FUNCTION versions._pgvsalter_ddl(text, text, text)
-    TO PUBLIC;
+    -- ----------------------------------------------------------------
+    -- Log-Tabelle synchronisieren
+    -- ----------------------------------------------------------------
+    IF _ddl_action = 'ADD' THEN
+        EXECUTE format(
+            'ALTER TABLE %s ADD COLUMN IF NOT EXISTS %I %s',
+            versionLogTable,
+            _col_name,
+            (SELECT udt_name
+             FROM information_schema.columns
+             WHERE table_schema = _schema::name
+               AND table_name   = _table::name
+               AND column_name  = _col_name::name)
+        );
+        RAISE NOTICE 'Spalte % zur Log-Tabelle hinzugefügt (historische Einträge = NULL).', _col_name;
 
--- ================================================================
--- Hilfsfunktion: droppt Trigger und Views auf dem Version-View.
--- SECURITY INVOKER — läuft im Kontext des aufrufenden Users,
--- der Owner der Views sein muss.
--- ================================================================
-CREATE OR REPLACE FUNCTION versions._pgvsalter_dropviews(
-    _versionview text)
-    RETURNS void
-    LANGUAGE plpgsql
-    VOLATILE
-    SECURITY INVOKER
-    PARALLEL UNSAFE
-    COST 100
-AS $$
-BEGIN
+    ELSIF _ddl_action = 'DROP' THEN
+        SELECT * INTO myPkeyRec FROM versions._primarykey(_schema || '.' || _table);
+        IF lower(myPkeyRec.pkey_column) = lower(_col_name) THEN
+            RAISE EXCEPTION
+                'Cannot drop primary key column % — this would break versioning.', _col_name;
+        END IF;
+        EXECUTE format(
+            'ALTER TABLE %s DROP COLUMN IF EXISTS %I CASCADE',
+            versionLogTable, _col_name
+        );
+        RAISE NOTICE 'Spalte % aus Log-Tabelle entfernt.', _col_name;
+
+    ELSIF _ddl_action = 'ALTER_TYPE' THEN
+        EXECUTE format(
+            'ALTER TABLE %s ALTER COLUMN %I TYPE %s USING %I::%s',
+            versionLogTable, _col_name, _col_type, _col_name, _col_type
+        );
+        RAISE NOTICE 'Typ von % in Log-Tabelle geändert auf %.', _col_name, _col_type;
+
+    ELSIF _ddl_action = 'RENAME' THEN
+        EXECUTE format(
+            'ALTER TABLE %s RENAME COLUMN %I TO %I',
+            versionLogTable, _col_name, _col_new_name
+        );
+        RAISE NOTICE 'Spalte % in Log-Tabelle umbenannt zu %.', _col_name, _col_new_name;
+    END IF;
+
+    -- ----------------------------------------------------------------
+    -- Feldliste und PKey neu aufbauen
+    -- ----------------------------------------------------------------
+    SELECT * INTO myPkeyRec FROM versions._primarykey(_schema || '.' || _table);
+    myPkeyRaw := myPkeyRec.pkey_column;
+
+    FOR attributes IN
+        SELECT column_name
+        FROM information_schema.columns
+        WHERE table_schema        = _schema::name
+          AND table_name          = _table::name
+          AND column_name         NOT IN ('action','project','systime',
+                                          'revision','logmsg','commit')
+          AND coalesce(column_default, '') NOT LIKE 'nextval%'
+          AND identity_generation IS NULL
+        ORDER BY ordinal_position
+    LOOP
+        fields := fields || ',' || quote_ident(attributes.column_name);
+    END LOOP;
+    fields := substring(fields, 2);
+
+    -- ----------------------------------------------------------------
+    -- Version-View neu erstellen
+    -- ----------------------------------------------------------------
     EXECUTE format(
-        'DROP TRIGGER IF EXISTS pgvs_version_record_trigger ON %s',
-        _versionview
+        $sql$
+        CREATE OR REPLACE VIEW %s AS
+            SELECT v.%I, %s
+            FROM %I.%I v
+            WHERE v.%I NOT IN (
+                SELECT v_log.%I
+                FROM %s v_log
+                INNER JOIN (
+                    SELECT %I,
+                           max(version_log_id) AS version_log_id,
+                           min(action)         AS action
+                    FROM %s
+                    WHERE NOT commit
+                      AND project::name = current_user
+                    GROUP BY %I
+                ) latest ON v_log.version_log_id = latest.version_log_id
+            )
+            UNION ALL
+            SELECT v_log.%I, %s
+            FROM %s v_log
+            INNER JOIN (
+                SELECT %I,
+                       max(version_log_id) AS version_log_id,
+                       min(action)         AS action
+                FROM %s
+                WHERE NOT commit
+                  AND project::name = current_user
+                GROUP BY %I
+            ) latest ON v_log.version_log_id = latest.version_log_id
+            WHERE latest.action <> 'delete'
+        $sql$,
+        versionView,
+        myPkeyRaw, fields,
+        _schema, _table,
+        myPkeyRaw,
+        myPkeyRaw,
+        versionLogTable,
+        myPkeyRaw, versionLogTable, myPkeyRaw,
+        myPkeyRaw, fields,
+        versionLogTable,
+        myPkeyRaw, versionLogTable, myPkeyRaw
     );
-    EXECUTE format('DROP VIEW IF EXISTS %s',      _versionview);
-    EXECUTE format('DROP VIEW IF EXISTS %s_time', _versionview);
+
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %s TO versions', versionView);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %s TO PUBLIC',   versionView);
+
+    -- ----------------------------------------------------------------
+    -- _time View neu erstellen
+    -- ----------------------------------------------------------------
+    EXECUTE format(
+        $sql$
+        CREATE OR REPLACE VIEW %s_time AS
+            SELECT
+                row_number() OVER ()                                        AS rownum,
+                to_timestamp(v1.systime / 1000.0)::TIMESTAMP WITHOUT TIME ZONE
+                                                                            AS start_time,
+                CASE
+                    WHEN v2.systime IS NULL
+                    THEN '9999-01-01 00:00:00'::TIMESTAMP WITHOUT TIME ZONE
+                    ELSE to_timestamp(v2.systime / 1000.0)::TIMESTAMP WITHOUT TIME ZONE
+                END                                                         AS end_time,
+                v1.*
+            FROM %s v1
+            LEFT JOIN %s v2
+                   ON v2.%I       = v1.%I
+                  AND v2.action   = 'delete'
+                  AND v1.revision <> v2.revision
+            WHERE v1.action IN ('insert', 'update')
+              AND v1.commit = TRUE
+        $sql$,
+        versionView,
+        versionLogTable, versionLogTable,
+        myPkeyRaw, myPkeyRaw
+    );
+
+    EXECUTE format('GRANT SELECT ON %s_time TO versions', versionView);
+    EXECUTE format('GRANT SELECT ON %s_time TO PUBLIC',   versionView);
+
+    -- ----------------------------------------------------------------
+    -- Trigger neu anlegen
+    -- ----------------------------------------------------------------
+    EXECUTE format(
+        $sql$
+        CREATE TRIGGER pgvs_version_record_trigger
+            INSTEAD OF INSERT OR UPDATE OR DELETE ON %s
+            FOR EACH ROW EXECUTE PROCEDURE versions.pgvs_version_record()
+        $sql$,
+        versionView
+    );
+
+    -- ----------------------------------------------------------------
+    -- Schemaänderung protokollieren
+    -- ----------------------------------------------------------------
+    INSERT INTO versions.version_tables_logmsg (version_table_id, revision, logmsg)
+    SELECT version_table_id,
+           nextval(format('versions.%I', _schema || '_' || _table || '_revision_seq')),
+           format('Schema change: %s %s', _ddl_action, coalesce(_col_name, ''))
+    FROM versions.version_tables
+    WHERE version_table_schema = _schema::name
+      AND version_table_name   = _table::name;
+
 END;
 $$;
 
-ALTER FUNCTION versions._pgvsalter_dropviews(text)
+ALTER FUNCTION versions._pgvsalter_sync(text,text,text,text,text,text)
     OWNER TO versions;
-ALTER FUNCTION versions._pgvsalter_dropviews(text)
+ALTER FUNCTION versions._pgvsalter_sync(text,text,text,text,text,text)
     SET search_path = pg_catalog, public, versions;
-GRANT EXECUTE ON FUNCTION versions._pgvsalter_dropviews(text)
+GRANT EXECUTE ON FUNCTION versions._pgvsalter_sync(text,text,text,text,text,text)
     TO PUBLIC;
 
 
 -- ================================================================
--- Hauptfunktion
+-- Hauptfunktion: SECURITY INVOKER
+-- Läuft als der aufrufende User — hat Owner-Rechte auf Originaltabelle
+-- und Version-Views. Delegiert Log/View/Trigger-Sync an _pgvsalter_sync.
 -- ================================================================
 CREATE OR REPLACE FUNCTION versions.pgvsalter(
     _param1 character varying,
@@ -68,31 +220,10 @@ CREATE OR REPLACE FUNCTION versions.pgvsalter(
     LANGUAGE plpgsql
     VOLATILE
     CALLED ON NULL INPUT
-    SECURITY DEFINER
+    SECURITY INVOKER
     PARALLEL UNSAFE
     COST 100
 AS $$
--- ================================================================
--- versions.pgvsalter(_table, _ddl_statement)
---
---  Führt eine Schemaänderung sicher durch:
---    1. Trigger + Views temporär entfernen (via INVOKER-Hilfsfunktion)
---    2. DDL auf Originaltabelle ausführen (via INVOKER-Hilfsfunktion)
---    3. Log-Tabelle synchronisieren (als versions — DEFINER)
---    4. Views + Trigger neu erstellen (als versions — DEFINER)
---
---  Unterstützte DDL-Formen:
---    ADD COLUMN <n> <typ> [DEFAULT <wert>] [...]
---    DROP COLUMN <n> [CASCADE]
---    ALTER COLUMN <n> TYPE <typ> [USING <expr>]
---    RENAME COLUMN <alt> TO <neu>
---
---  Beispiele:
---    SELECT versions.pgvsalter('public.grenze_so', 'DROP COLUMN archive');
---    SELECT versions.pgvsalter('public.grenze_so', 'ADD COLUMN bemerkung text');
---    SELECT versions.pgvsalter('public.grenze_so', 'ALTER COLUMN flaeche TYPE numeric(12,4)');
---    SELECT versions.pgvsalter('public.grenze_so', 'RENAME COLUMN alt_name TO neu_name');
--- ================================================================
 DECLARE
     inTable         ALIAS FOR $1;
     ddlStatement    ALIAS FOR $2;
@@ -102,12 +233,7 @@ DECLARE
     myTable         TEXT;
     versionView     TEXT;
     versionLogTable TEXT;
-    myPkeyRec       record;
-    myPkeyRaw       TEXT;
     hasUncommitted  BOOLEAN;
-
-    attributes      record;
-    fields          TEXT := '';
 
     ddlUpper        TEXT;
     colName         TEXT;
@@ -226,200 +352,45 @@ BEGIN
         ddlAction, coalesce(colName, colNewName), mySchema, myTable;
 
     -- ================================================================
-    -- SCHRITT 5: Trigger und Views entfernen
-    --
-    --  Läuft via SECURITY INVOKER Hilfsfunktion im Kontext des
-    --  aufrufenden Users — der ist Owner der Views.
-    -- ================================================================
-    PERFORM versions._pgvsalter_dropviews(versionView);
-
-    RAISE NOTICE 'Trigger und Views temporär entfernt.';
-
-    -- ================================================================
-    -- SCHRITT 6: DDL auf Originaltabelle ausführen
-    --
-    --  Läuft via SECURITY INVOKER Hilfsfunktion im Kontext des
-    --  aufrufenden Users — der ist Owner der Originaltabelle.
-    -- ================================================================
-    PERFORM versions._pgvsalter_ddl(mySchema, myTable, ddlStatement);
-
-    RAISE NOTICE 'DDL auf Originaltabelle ausgeführt.';
-
-    -- ================================================================
-    -- SCHRITT 7: Log-Tabelle synchronisieren (als versions — DEFINER)
-    -- ================================================================
-    IF ddlAction = 'ADD' THEN
-        EXECUTE format(
-            'ALTER TABLE %s ADD COLUMN IF NOT EXISTS %I %s',
-            versionLogTable,
-            colName,
-            (SELECT udt_name
-             FROM information_schema.columns
-             WHERE table_schema = mySchema::name
-               AND table_name   = myTable::name
-               AND column_name  = colName::name)
-        );
-        RAISE NOTICE
-            'Spalte % zur Log-Tabelle hinzugefügt (historische Einträge = NULL).',
-            colName;
-
-    ELSIF ddlAction = 'DROP' THEN
-        SELECT * INTO myPkeyRec FROM versions._primarykey(inTable);
-        IF lower(myPkeyRec.pkey_column) = lower(colName) THEN
-            RAISE EXCEPTION
-                'Cannot drop primary key column % — this would break versioning.',
-                colName;
-        END IF;
-        EXECUTE format(
-            'ALTER TABLE %s DROP COLUMN IF EXISTS %I CASCADE',
-            versionLogTable, colName
-        );
-        RAISE NOTICE 'Spalte % aus Log-Tabelle entfernt.', colName;
-
-    ELSIF ddlAction = 'ALTER_TYPE' THEN
-        EXECUTE format(
-            'ALTER TABLE %s ALTER COLUMN %I TYPE %s USING %I::%s',
-            versionLogTable, colName, colType, colName, colType
-        );
-        RAISE NOTICE 'Typ von % in Log-Tabelle geändert auf %.', colName, colType;
-
-    ELSIF ddlAction = 'RENAME' THEN
-        EXECUTE format(
-            'ALTER TABLE %s RENAME COLUMN %I TO %I',
-            versionLogTable, colName, colNewName
-        );
-        RAISE NOTICE 'Spalte % in Log-Tabelle umbenannt zu %.', colName, colNewName;
-    END IF;
-
-    -- ================================================================
-    -- SCHRITT 8: Primärschlüssel und Feldliste neu aufbauen
-    -- ================================================================
-    SELECT * INTO myPkeyRec FROM versions._primarykey(inTable);
-    myPkeyRaw := myPkeyRec.pkey_column;
-
-    FOR attributes IN
-        SELECT column_name
-        FROM information_schema.columns
-        WHERE table_schema        = mySchema::name
-          AND table_name          = myTable::name
-          AND column_name         NOT IN ('action','project','systime',
-                                          'revision','logmsg','commit')
-          AND coalesce(column_default, '') NOT LIKE 'nextval%'
-          AND identity_generation IS NULL
-        ORDER BY ordinal_position
-    LOOP
-        fields := fields || ',' || quote_ident(attributes.column_name);
-    END LOOP;
-    fields := substring(fields, 2);
-
-    -- ================================================================
-    -- SCHRITT 9: Version-View neu erstellen
+    -- SCHRITT 5: Trigger entfernen
+    -- Läuft als aufrufender User (INVOKER) — Owner der Views.
     -- ================================================================
     EXECUTE format(
-        $sql$
-        CREATE OR REPLACE VIEW %s AS
-            SELECT v.%I, %s
-            FROM %I.%I v
-            WHERE v.%I NOT IN (
-                SELECT v_log.%I
-                FROM %s v_log
-                INNER JOIN (
-                    SELECT %I,
-                           max(version_log_id) AS version_log_id,
-                           min(action)         AS action
-                    FROM %s
-                    WHERE NOT commit
-                      AND project::name = current_user
-                    GROUP BY %I
-                ) latest ON v_log.version_log_id = latest.version_log_id
-            )
-            UNION ALL
-            SELECT v_log.%I, %s
-            FROM %s v_log
-            INNER JOIN (
-                SELECT %I,
-                       max(version_log_id) AS version_log_id,
-                       min(action)         AS action
-                FROM %s
-                WHERE NOT commit
-                  AND project::name = current_user
-                GROUP BY %I
-            ) latest ON v_log.version_log_id = latest.version_log_id
-            WHERE latest.action <> 'delete'
-        $sql$,
-        versionView,
-        myPkeyRaw, fields,
-        mySchema, myTable,
-        myPkeyRaw,
-        myPkeyRaw,
-        versionLogTable,
-        myPkeyRaw, versionLogTable, myPkeyRaw,
-        myPkeyRaw, fields,
-        versionLogTable,
-        myPkeyRaw, versionLogTable, myPkeyRaw
-    );
-
-    -- Owner auf den aufrufenden User setzen (identisch zu pgvsinit)
-    EXECUTE format('ALTER VIEW %s OWNER TO %I', versionView, session_user);
-    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %s TO versions', versionView);
-    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %s TO PUBLIC',   versionView);
-
-    -- ================================================================
-    -- SCHRITT 10: _time View neu erstellen
-    -- ================================================================
-    EXECUTE format(
-        $sql$
-        CREATE OR REPLACE VIEW %s_time AS
-            SELECT
-                row_number() OVER ()                                        AS rownum,
-                to_timestamp(v1.systime / 1000.0)::TIMESTAMP WITHOUT TIME ZONE
-                                                                            AS start_time,
-                CASE
-                    WHEN v2.systime IS NULL
-                    THEN '9999-01-01 00:00:00'::TIMESTAMP WITHOUT TIME ZONE
-                    ELSE to_timestamp(v2.systime / 1000.0)::TIMESTAMP WITHOUT TIME ZONE
-                END                                                         AS end_time,
-                v1.*
-            FROM %s v1
-            LEFT JOIN %s v2
-                   ON v2.%I       = v1.%I
-                  AND v2.action   = 'delete'
-                  AND v1.revision <> v2.revision
-            WHERE v1.action IN ('insert', 'update')
-              AND v1.commit = TRUE
-        $sql$,
-        versionView,
-        versionLogTable, versionLogTable,
-        myPkeyRaw, myPkeyRaw
-    );
-
-    EXECUTE format('ALTER VIEW %s_time OWNER TO %I', versionView, session_user);
-    EXECUTE format('GRANT SELECT ON %s_time TO versions', versionView);
-    EXECUTE format('GRANT SELECT ON %s_time TO PUBLIC',   versionView);
-
-    -- ================================================================
-    -- SCHRITT 11: Trigger neu anlegen
-    -- ================================================================
-    EXECUTE format(
-        $sql$
-        CREATE TRIGGER pgvs_version_record_trigger
-            INSTEAD OF INSERT OR UPDATE OR DELETE ON %s
-            FOR EACH ROW EXECUTE PROCEDURE versions.pgvs_version_record()
-        $sql$,
+        'DROP TRIGGER IF EXISTS pgvs_version_record_trigger ON %s',
         versionView
     );
 
     -- ================================================================
-    -- SCHRITT 12: Schemaänderung protokollieren
+    -- SCHRITT 6: Views entfernen
+    -- Läuft als aufrufender User (INVOKER) — Owner der Views.
+    -- DROP VIEW vor ALTER TABLE verhindert Abhängigkeitsfehler.
     -- ================================================================
-    INSERT INTO versions.version_tables_logmsg (version_table_id, revision, logmsg)
-    SELECT version_table_id,
-           nextval(format('versions.%I',
-               mySchema || '_' || myTable || '_revision_seq')),
-           format('Schema change: %s', ddlStatement)
-    FROM versions.version_tables
-    WHERE version_table_schema = mySchema::name
-      AND version_table_name   = myTable::name;
+    EXECUTE format('DROP VIEW IF EXISTS %s',      versionView);
+    EXECUTE format('DROP VIEW IF EXISTS %s_time', versionView);
+
+    RAISE NOTICE 'Trigger und Views temporär entfernt.';
+
+    -- ================================================================
+    -- SCHRITT 7: DDL auf Originaltabelle
+    -- Läuft als aufrufender User (INVOKER) — Owner der Tabelle.
+    -- ================================================================
+    EXECUTE format('ALTER TABLE %I.%I %s', mySchema, myTable, ddlStatement);
+
+    RAISE NOTICE 'DDL auf Originaltabelle ausgeführt.';
+
+    -- ================================================================
+    -- SCHRITT 8: Log-Tabelle synchronisieren, Views + Trigger neu
+    -- erstellen via SECURITY DEFINER Hilfsfunktion (hat versions-Rechte).
+    -- ================================================================
+    PERFORM versions._pgvsalter_sync(
+        mySchema, myTable,
+        ddlAction, colName, colNewName, colType
+    );
+
+    -- Owner der neu erstellten Views auf den aufrufenden User setzen.
+    -- Muss hier (INVOKER) passieren — versions darf keinen OWNER TO hdus setzen.
+    EXECUTE format('ALTER VIEW %s OWNER TO %I',      versionView, current_user);
+    EXECUTE format('ALTER VIEW %s_time OWNER TO %I', versionView, current_user);
 
     RAISE NOTICE 'pgvsalter abgeschlossen: %.% erfolgreich synchronisiert.',
         mySchema, myTable;
@@ -447,4 +418,5 @@ Aufruf:
   SELECT versions.pgvsalter(''public.grenze_so'', ''RENAME COLUMN alt TO neu'');
   SELECT versions.pgvsalter(''public.grenze_so'', ''ALTER COLUMN fl TYPE numeric(12,4)'');
 
-Voraussetzung: Keine uncommitted Änderungen.';
+Voraussetzung: Keine uncommitted Änderungen.
+Der aufrufende User muss Owner der Originaltabelle und der Version-Views sein.';
