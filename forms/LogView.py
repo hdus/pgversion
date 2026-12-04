@@ -135,7 +135,7 @@ class LogView(QDialog, FORM_CLASS):
 
             myDb = self.tools.layerDB('tags', self.theLayer)
             result,  error = myDb.read(sql)
-            if result['COUNT'][0] is not 0:
+            if result['COUNT'][0] != 0:
                 return True
             else:
                 return False

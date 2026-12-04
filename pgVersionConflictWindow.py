@@ -216,7 +216,7 @@ class ConflictWindow(QMainWindow):
                 myTable = self.tools.layerTable(currentLayer).replace("_version", "")
 
             objectArray = object.split(" - ")
-            if len(objectArray) is 1:
+            if len(objectArray) == 1:
                 self.parent.doCommit()
                 return
             elif 'Commit all' in objectArray[0]:

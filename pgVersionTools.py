@@ -33,7 +33,7 @@ class PgVersionTools(QObject):
 
     def __init__(self, parent):
         QObject.__init__(self, parent)
-        self.pgvsRevision = '2.2.0'
+        self.pgvsRevision = '3.0.0'
         self.parent = parent
         self.iface = parent.iface
         self.layer_list = parent.layer_list
@@ -156,7 +156,7 @@ class PgVersionTools(QObject):
                 return False
 #            else:
 #                QMessageBox.warning(None,  self.tr('Init error'),  str(error))
-
+    
     def isModified(self, myLayer=None):
         if myLayer is None:
             return None
@@ -171,23 +171,19 @@ class PgVersionTools(QObject):
         else:
             schema = myLayerUri.schema()
 
-        sql = """
-          select count(project)
+        sql = """select exists (
+          select project
           from versions."%s_%s_log"
-          where project = '%s' and not commit""" % (
+          where project = '%s' and not commit)""" % (
               schema, myLayerUri.table(), myDb.dbUser())
         result,  error = myDb.read(sql)
 
-        try:
-            if int(result["COUNT"][0]) == 0:
-                return False
-            else:
-                return True
-        except:
+        if result["EXISTS"][0]:
+            return True
+        else:
             return False
-
+            
     def setModified(self, layer_list):
-
         layer_list = list(set(layer_list))
         for i in range(len(layer_list)):
             map_layer = QgsProject().instance().mapLayer(layer_list[i])
@@ -374,6 +370,9 @@ class PgVersionTools(QObject):
             cols.remove('ACTION')
             cols.remove('SYSTIME')
             cols.remove('COMMIT')
+            for internal in ('BASE_REVISION', 'REV_TO'):
+                if internal in cols:
+                    cols.remove(internal)
             cols.remove(geomCol.upper())
 
             cols.insert(0, cols.pop(-1))
@@ -488,7 +487,7 @@ class PgVersionTools(QObject):
 
 # Check the revision of the DB-Functions
     def check_PGVS_revision(self, myDb):
-        create_version_path = '%s/docs/create_pgversion_schema.sql' % (self.parent.plugin_path)
+        create_version_path = os.path.join(self.parent.plugin_path, 'sql', 'pgvs_install.sql')
 
         if not myDb.exists('table', 'versions.version_tables'):
             self.vsCheck = DbVersionCheckDialog(
@@ -512,33 +511,41 @@ functions directly with click on Install pgvs.""" % (create_version_path))
             
             if error != None:
                 QMessageBox.information(None, '',  str(error))
+                return False
 
-            my_major_revision = self.pgvsRevision.split('.')[1]
-            my_minor_revision = self.pgvsRevision.split('.')[2]
-            db_major_revision = result["PGVSREVISION"][0].split('.')[1]
-            db_minor_revision = result["PGVSREVISION"][0].split('.')[2]
+            db_revision = result["PGVSREVISION"][0]
 
-            for i in range(int(db_minor_revision), int(my_minor_revision)):
-                if my_major_revision + "." + my_minor_revision != db_major_revision + "." + db_minor_revision:
-                    self.vsCheck = DbVersionCheckDialog(
-                        myDb, result["PGVSREVISION"][0], create_version_path,
-                        'upgrade')
-                    revisionMessage = self.tr("""
+            def as_tuple(revision):
+                try:
+                    return tuple(int(x) for x in revision.split('.'))
+                except (AttributeError, ValueError):
+                    return (0,)
+
+            if as_tuple(db_revision) < as_tuple(self.pgvsRevision):
+                self.vsCheck = DbVersionCheckDialog(
+                    myDb, db_revision, create_version_path, 'upgrade')
+                revisionMessage = self.tr("""
 The Plugin expects pgvs revision %s but DB-functions of revision %s are installed. 
 Please contact your DB-administrator to upgrade the DB-functions from the file:
 
 %s
 
 If you have appropriate DB permissions you can update the DB directly with click on DB-Update.""") % (
-                        self.pgvsRevision, result["PGVSREVISION"][0], 
-                        create_version_path)
+                    self.pgvsRevision, db_revision, create_version_path)
 
-                    self.vsCheck.messageTextEdit.setText(revisionMessage)
-                    self.vsCheck.btnUpdate.setText(self.tr(
-                        'Upgrade pgvs to Revision %s') % (
-                            self.pgvsRevision))
-                    self.vsCheck.show()
-                    return False
+                self.vsCheck.messageTextEdit.setText(revisionMessage)
+                self.vsCheck.btnUpdate.setText(self.tr(
+                    'Upgrade pgvs to Revision %s') % (self.pgvsRevision))
+                self.vsCheck.show()
+                return False
+
+            if as_tuple(db_revision)[0] > as_tuple(self.pgvsRevision)[0]:
+                QMessageBox.warning(
+                    None, self.tr('pgvs revision'),
+                    self.tr('The database uses pgvs revision {0}, this plugin supports {1}. '
+                            'Please update the PgVersion plugin.').format(
+                                db_revision, self.pgvsRevision))
+                return False
         return True
 
     def getFieldNames(self, vLayer):

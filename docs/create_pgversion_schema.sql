@@ -83,7 +83,7 @@ ALTER TYPE versions.conflicts OWNER TO versions;
 
 DROP TYPE IF EXISTS versions.logview CASCADE;
 CREATE TYPE versions.logview AS (
-    revision integer,
+    revision bigint,
     datum    timestamp,
     logmsg   text,
     project  text
@@ -126,7 +126,7 @@ ALTER TABLE versions.version_tables OWNER TO versions;
 CREATE TABLE IF NOT EXISTS versions.version_tables_logmsg (
     id               bigint NOT NULL DEFAULT nextval('versions.version_tables_logmsg_id_seq'::regclass),
     version_table_id bigint,
-    revision         character varying,
+    revision         bigint,
     logmsg           character varying,
     systime          bigint DEFAULT (extract(epoch FROM now()) * 1000)::bigint,
     project          character varying DEFAULT current_user,
@@ -1572,10 +1572,9 @@ BEGIN
     EXECUTE format('SELECT max(%I) FROM %I.%I', myPkeyRaw, mySchema, myTable)
     INTO maxPkey;
 
+    -- Bei leerer Tabelle startet die Sequence bei 1
     IF maxPkey IS NULL THEN
-        RAISE EXCEPTION
-            'The table %.% is empty, but must contain at least one record for correct initialization.',
-            mySchema, myTable;
+        maxPkey := 0;
     END IF;
 
     -- ================================================================
@@ -1836,6 +1835,8 @@ BEGIN
     --   b) der aufrufende User später DROP/ALTER auf dem View ausführen kann
     --      (z.B. via pgvsalter oder pgvsdrop)
     EXECUTE format('ALTER VIEW %s OWNER TO %I', versionView, session_user);
+    -- View Owner = session_user damit current_user im View korrekt ist
+    EXECUTE format('ALTER VIEW %s OWNER TO %I', versionView, session_user);
     EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %s TO versions', versionView);
     EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %s TO PUBLIC',   versionView);
     EXECUTE format('GRANT ALL PRIVILEGES ON %I.%I TO versions', mySchema, myTable);
@@ -1875,6 +1876,7 @@ BEGIN
     );
 
     -- _time View ebenfalls dem aufrufenden User übergeben.
+    EXECUTE format('ALTER VIEW %s_time OWNER TO %I', versionView, session_user);
     EXECUTE format('ALTER VIEW %s_time OWNER TO %I', versionView, session_user);
     EXECUTE format('GRANT SELECT ON %s_time TO versions', versionView);
     EXECUTE format('GRANT SELECT ON %s_time TO PUBLIC',   versionView);
@@ -1983,10 +1985,10 @@ BEGIN
     RETURN QUERY EXECUTE format(
         $sql$
         SELECT
-            logt.revision,
+            logt.revision::bigint,
             to_timestamp(logt.systime / 1000.0)::TIMESTAMP WITHOUT TIME ZONE AS log_time,
-            logt.logmsg,
-            logt.project
+            logt.logmsg::text,
+            logt.project::text
         FROM versions.version_tables AS vt
         LEFT JOIN versions.version_tables_logmsg AS logt
                ON vt.version_table_id = logt.version_table_id
@@ -2861,6 +2863,7 @@ BEGIN
         myPkeyRaw, myPkeyRaw
     );
 
+    EXECUTE format('ALTER VIEW %s_time OWNER TO %I', versionView, session_user);
     EXECUTE format('GRANT SELECT ON %s_time TO versions', versionView);
     EXECUTE format('GRANT SELECT ON %s_time TO PUBLIC',   versionView);
 

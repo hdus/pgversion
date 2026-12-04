@@ -52,7 +52,7 @@ CREATE OR REPLACE FUNCTION versions.pgvsrevision()
     VOLATILE CALLED ON NULL INPUT SECURITY DEFINER PARALLEL UNSAFE COST 100
 AS $$
 BEGIN
-    RETURN '2.1.21';
+    RETURN '2.1.22';
 END;
 $$;
 ALTER FUNCTION versions.pgvsrevision() OWNER TO versions;
@@ -83,7 +83,7 @@ ALTER TYPE versions.conflicts OWNER TO versions;
 
 DROP TYPE IF EXISTS versions.logview CASCADE;
 CREATE TYPE versions.logview AS (
-    revision integer,
+    revision bigint,
     datum    timestamp,
     logmsg   text,
     project  text
@@ -126,7 +126,7 @@ ALTER TABLE versions.version_tables OWNER TO versions;
 CREATE TABLE IF NOT EXISTS versions.version_tables_logmsg (
     id               bigint NOT NULL DEFAULT nextval('versions.version_tables_logmsg_id_seq'::regclass),
     version_table_id bigint,
-    revision         character varying,
+    revision         bigint,
     logmsg           character varying,
     systime          bigint DEFAULT (extract(epoch FROM now()) * 1000)::bigint,
     project          character varying DEFAULT current_user,
@@ -1572,10 +1572,9 @@ BEGIN
     EXECUTE format('SELECT max(%I) FROM %I.%I', myPkeyRaw, mySchema, myTable)
     INTO maxPkey;
 
+    -- Bei leerer Tabelle startet die Sequence bei 1
     IF maxPkey IS NULL THEN
-        RAISE EXCEPTION
-            'The table %.% is empty, but must contain at least one record for correct initialization.',
-            mySchema, myTable;
+        maxPkey := 0;
     END IF;
 
     -- ================================================================
@@ -1777,47 +1776,45 @@ BEGIN
         CREATE OR REPLACE VIEW %s AS
 
             -- Unveränderte Datensätze aus der Originaltabelle
+            -- (Datensätze die der aktuelle User uncommitted bearbeitet hat
+            --  werden ausgeblendet — sie erscheinen ggf. in UNION 2)
             SELECT v.%I, %s
             FROM %I.%I v
             WHERE v.%I NOT IN (
-                SELECT v_log.%I
-                FROM %s v_log
-                INNER JOIN (
+                SELECT latest.%I
+                FROM (
                     SELECT %I,
-                           max(version_log_id) AS version_log_id,
-                           min(action)         AS action
+                           max(version_log_id) AS version_log_id
                     FROM %s
                     WHERE NOT commit
                       AND project::name = current_user
                     GROUP BY %I
-                ) latest ON v_log.version_log_id = latest.version_log_id
+                ) latest
             )
 
             UNION ALL
 
-            -- Offene Änderungen des aktuellen Users (kein delete)
+            -- Offene Änderungen des aktuellen Users (nur insert/update, kein delete)
+            -- action vom neuesten Eintrag (max version_log_id), nicht min(action)
             SELECT v_log.%I, %s
             FROM %s v_log
             INNER JOIN (
                 SELECT %I,
-                       max(version_log_id) AS version_log_id,
-                       min(action)         AS action
+                       max(version_log_id) AS version_log_id
                 FROM %s
                 WHERE NOT commit
                   AND project::name = current_user
                 GROUP BY %I
             ) latest ON v_log.version_log_id = latest.version_log_id
-            WHERE latest.action <> 'delete';
+            WHERE v_log.action <> 'delete';
         $sql$,
         -- View-Name
         versionView,
-        -- UNION 1 SELECT
+        -- UNION 1 SELECT + WHERE NOT IN
         myPkeyRaw, fields,
         mySchema, myTable,
         myPkeyRaw,
-        -- Subquery Ausschluss
         myPkeyRaw,
-        versionLogTable,
         myPkeyRaw,
         versionLogTable,
         myPkeyRaw,
@@ -1835,6 +1832,7 @@ BEGIN
     --   a) current_user im View dynamisch den abfragenden User zurückgibt
     --   b) der aufrufende User später DROP/ALTER auf dem View ausführen kann
     --      (z.B. via pgvsalter oder pgvsdrop)
+    -- View Owner = session_user damit current_user im View korrekt ist
     EXECUTE format('ALTER VIEW %s OWNER TO %I', versionView, session_user);
     EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %s TO versions', versionView);
     EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %s TO PUBLIC',   versionView);
@@ -1875,6 +1873,7 @@ BEGIN
     );
 
     -- _time View ebenfalls dem aufrufenden User übergeben.
+    EXECUTE format('ALTER VIEW %s_time OWNER TO %I', versionView, session_user);
     EXECUTE format('ALTER VIEW %s_time OWNER TO %I', versionView, session_user);
     EXECUTE format('GRANT SELECT ON %s_time TO versions', versionView);
     EXECUTE format('GRANT SELECT ON %s_time TO PUBLIC',   versionView);
@@ -1983,10 +1982,10 @@ BEGIN
     RETURN QUERY EXECUTE format(
         $sql$
         SELECT
-            logt.revision,
+            logt.revision::bigint,
             to_timestamp(logt.systime / 1000.0)::TIMESTAMP WITHOUT TIME ZONE AS log_time,
-            logt.logmsg,
-            logt.project
+            logt.logmsg::text,
+            logt.project::text
         FROM versions.version_tables AS vt
         LEFT JOIN versions.version_tables_logmsg AS logt
                ON vt.version_table_id = logt.version_table_id
@@ -2791,42 +2790,42 @@ BEGIN
             SELECT v.%I, %s
             FROM %I.%I v
             WHERE v.%I NOT IN (
-                SELECT v_log.%I
-                FROM %s v_log
-                INNER JOIN (
+                SELECT latest.%I
+                FROM (
                     SELECT %I,
-                           max(version_log_id) AS version_log_id,
-                           min(action)         AS action
+                           max(version_log_id) AS version_log_id
                     FROM %s
                     WHERE NOT commit
                       AND project::name = current_user
                     GROUP BY %I
-                ) latest ON v_log.version_log_id = latest.version_log_id
+                ) latest
             )
             UNION ALL
             SELECT v_log.%I, %s
             FROM %s v_log
             INNER JOIN (
                 SELECT %I,
-                       max(version_log_id) AS version_log_id,
-                       min(action)         AS action
+                       max(version_log_id) AS version_log_id
                 FROM %s
                 WHERE NOT commit
                   AND project::name = current_user
                 GROUP BY %I
             ) latest ON v_log.version_log_id = latest.version_log_id
-            WHERE latest.action <> 'delete'
+            WHERE v_log.action <> 'delete'
         $sql$,
         versionView,
         myPkeyRaw, fields,
         _schema, _table,
         myPkeyRaw,
         myPkeyRaw,
+        myPkeyRaw,
         versionLogTable,
-        myPkeyRaw, versionLogTable, myPkeyRaw,
+        myPkeyRaw,
         myPkeyRaw, fields,
         versionLogTable,
-        myPkeyRaw, versionLogTable, myPkeyRaw
+        myPkeyRaw,
+        versionLogTable,
+        myPkeyRaw
     );
 
     EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %s TO versions', versionView);
@@ -2861,6 +2860,7 @@ BEGIN
         myPkeyRaw, myPkeyRaw
     );
 
+    EXECUTE format('ALTER VIEW %s_time OWNER TO %I', versionView, session_user);
     EXECUTE format('GRANT SELECT ON %s_time TO versions', versionView);
     EXECUTE format('GRANT SELECT ON %s_time TO PUBLIC',   versionView);
 
