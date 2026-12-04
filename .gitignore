@@ -6,3 +6,5 @@ tools
 *~
 .jedi
 forms/symbology-style.db
+__pycache__/
+.pytest_cache/

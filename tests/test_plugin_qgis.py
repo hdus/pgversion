@@ -1,0 +1,355 @@
+"""
+Integration tests of the QGIS plugin against a real database.
+
+Run with the Python of a QGIS installation, e.g.
+
+    QT_QPA_PLATFORM=offscreen PGHOST=... PGUSER=postgres python3 -m pytest tests
+
+Skipped where QGIS is not importable. Dialogs are answered automatically.
+"""
+import os
+import sys
+
+import pytest
+
+qgis_core = pytest.importorskip('qgis.core')
+
+from qgis.core import QgsDataSourceUri, QgsProject, QgsProviderRegistry, QgsVectorLayer  # noqa: E402
+from qgis.gui import QgsMapCanvas  # noqa: E402
+from qgis.PyQt.QtCore import QObject, pyqtSignal  # noqa: E402
+from qgis.PyQt.QtWidgets import QMainWindow, QMessageBox  # noqa: E402
+
+from conftest import ROOT, create_parcels, connect  # noqa: E402
+
+PLUGIN_PARENT = os.path.join(os.path.dirname(ROOT), '_qgis_plugins')
+
+
+@pytest.fixture(scope='session')
+def qgis_app():
+    os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+    from qgis.testing import start_app
+    app = start_app()
+    # make the repository importable as package "pgversion"
+    os.makedirs(PLUGIN_PARENT, exist_ok=True)
+    link = os.path.join(PLUGIN_PARENT, 'pgversion')
+    if not os.path.exists(link):
+        os.symlink(ROOT, link)
+    sys.path.insert(0, PLUGIN_PARENT)
+    return app
+
+
+class FakeIface(QObject):
+    """The parts of QgisInterface the plugin uses."""
+    currentLayerChanged = pyqtSignal(object)
+
+    def __init__(self):
+        super().__init__()
+        self.main = QMainWindow()
+        self.canvas = QgsMapCanvas(self.main)
+        self.messages = []
+        self.menu = []
+        self._active = None
+        self._selected = []
+
+    def mainWindow(self):
+        return self.main
+
+    def mapCanvas(self):
+        return self.canvas
+
+    def messageBar(self):
+        return self
+
+    def pushMessage(self, title, text, level=0, duration=0):
+        self.messages.append((title, text))
+
+    def addToolBar(self, name):
+        return self.main.addToolBar(name)
+
+    def addPluginToDatabaseMenu(self, menu, action):
+        self.menu.append(action)
+
+    def removePluginDatabaseMenu(self, menu, action):
+        self.menu.remove(action)
+
+    def activeLayer(self):
+        return self._active
+
+    def setActiveLayer(self, layer):
+        self._active = layer
+        self._selected = [layer]
+        self.currentLayerChanged.emit(layer)
+
+    def layerTreeView(self):
+        return self
+
+    def selectedLayers(self):
+        return self._selected
+
+
+@pytest.fixture
+def boxes(monkeypatch):
+    """Answers every message box with Yes and records the texts."""
+    shown = []
+
+    def record(kind):
+        def box(parent, title, text, *args, **kwargs):
+            shown.append((kind, title, text))
+            return QMessageBox.StandardButton.Yes
+        return staticmethod(box)
+
+    for kind in ('question', 'warning', 'information', 'critical'):
+        monkeypatch.setattr(QMessageBox, kind, record(kind))
+    return shown
+
+
+@pytest.fixture
+def plugin(qgis_app, boxes, monkeypatch):
+    import pgversion
+    from pgversion.forms.CommitMessage import CommitMessageDialog
+
+    def accept(dialog):
+        dialog.textEdit.setText('commit from QGIS')
+        dialog.buttonBox_accepted()
+        return dialog.result()
+    monkeypatch.setattr(CommitMessageDialog, 'exec', accept)
+
+    iface = FakeIface()
+    plg = pgversion.classFactory(iface)
+    plg.initGui()
+    yield plg
+    QgsProject.instance().removeAllMapLayers()
+    plg.unload()
+
+
+def layer(db, user, table='parzellen_version', key='id', geom='geom', name='parzellen'):
+    uri = QgsDataSourceUri()
+    uri.setConnection(os.environ.get('PGHOST', 'localhost'), os.environ.get('PGPORT', '5432'),
+                      db.name, user, '')
+    uri.setDataSource('public', table, geom, '', key)
+    lyr = QgsVectorLayer(uri.uri(False), name, 'postgres')
+    assert lyr.isValid(), lyr.dataProvider().error().message()
+    return lyr
+
+
+def add(plugin, lyr):
+    QgsProject.instance().addMapLayer(lyr)
+    plugin.iface.setActiveLayer(lyr)
+    return lyr
+
+
+def edit(lyr, key, field, value):
+    lyr.startEditing()
+    feature = next(lyr.getFeatures('"id" = %d' % key))
+    assert lyr.changeAttributeValue(feature.id(), lyr.fields().indexOf(field), value)
+    assert lyr.commitChanges(), lyr.commitErrors()
+
+
+# ---------------------------------------------------------------------------
+def test_load_and_unload(plugin):
+    assert len(plugin.iface.menu) == 11
+    assert plugin.toolBar.actions()
+
+
+def test_init_from_qgis(plugin, db):
+    create_parcels(db)
+    raw_id = add(plugin, layer(db, 'admin1', table='parzellen')).id()
+    plugin.doInit()
+    assert db.val("SELECT count(*) FROM versions.version_tables") == 1
+    assert raw_id not in QgsProject.instance().mapLayers()       # removed after init
+
+
+def test_install_offered_and_executed(plugin, qgis_app):
+    """A database without pgvs: the plugin offers the installation."""
+    import uuid
+    name = 'pgvs_plain_' + uuid.uuid4().hex[:6]
+    admin = connect('postgres')
+    with admin.cursor() as cur:
+        cur.execute(f'CREATE DATABASE {name}')
+    try:
+        from conftest import Db
+        plain = Db(name)
+        plain.run('CREATE EXTENSION postgis')
+        create_parcels(plain, owner='postgres')
+        add(plugin, layer(plain, os.environ.get('PGUSER', 'postgres'), table='parzellen'))
+        plugin.doInit()
+        dialog = plugin.tools.vsCheck
+        assert dialog is not None and dialog.mode == 'install'
+        dialog.btnUpdate_clicked()
+        assert plain.val('SELECT versions.pgvsrevision()') == '3.0.0'
+        plain.close()
+    finally:
+        with admin.cursor() as cur:
+            cur.execute(f'DROP DATABASE {name} WITH (FORCE)')
+        admin.close()
+
+
+def test_load_dialog(plugin, parcels):
+    from pgversion.forms.pgLoadVersion import PgVersionLoadDialog
+    meta = QgsProviderRegistry.instance().providerMetadata('postgres')
+    uri = QgsDataSourceUri()
+    uri.setConnection(os.environ.get('PGHOST', 'localhost'), os.environ.get('PGPORT', '5432'),
+                      parcels.name, 'user1', '')
+    meta.saveConnection(meta.createConnection(uri.uri(False), {'saveUsername': True}), 'pgvs_test')
+    try:
+        dlg = PgVersionLoadDialog(plugin)
+        dlg.cmbServer.setCurrentText('pgvs_test')
+        assert dlg.lblDBUser.text() == 'user1'
+        assert dlg.lst_tables.item(0).text() == 'public.parzellen'
+        dlg.lst_tables.item(0).setSelected(True)
+        dlg.buttonBox_accepted()
+        loaded = QgsProject.instance().mapLayersByName('parzellen')
+        assert len(loaded) == 1 and loaded[0].featureCount() == 5
+        assert loaded[0].id() in plugin.layer_list
+    finally:
+        meta.deleteConnection('pgvs_test')
+
+
+def test_edit_diff_commit(plugin, parcels):
+    lyr = add(plugin, layer(parcels, 'user1'))
+    assert lyr.id() in plugin.layer_list
+    assert plugin.actionCommit.isEnabled()
+
+    edit(lyr, 1, 'name', 'aus QGIS')
+    assert lyr.name() == 'parzellen (modified)'
+
+    plugin.doDiff()
+    diffs = QgsProject.instance().mapLayersByName('parzellen (Diff to HEAD Revision)')
+    assert len(diffs) == 1 and diffs[0].featureCount() == 2      # old and new state
+
+    plugin.iface.setActiveLayer(lyr)
+    plugin.doCommit()
+    assert parcels.val('SELECT name FROM parzellen WHERE id = 1') == 'aus QGIS'
+    assert parcels.val("SELECT logmsg FROM versions.pgvslogview('public.parzellen') LIMIT 1") == \
+        'commit from QGIS'
+    assert lyr.name() == 'parzellen'
+
+
+def test_conflict_window_keep_mine(plugin, parcels):
+    lyr = add(plugin, layer(parcels, 'user1'))
+    edit(lyr, 2, 'name', 'mine')
+    parcels.run("UPDATE parzellen_version SET name = 'theirs' WHERE id = 2", user='user2')
+    parcels.run("SELECT * FROM versions.pgvscommit('public.parzellen', 'u2')", user='user2')
+
+    plugin.doCommit()
+    window = plugin.w
+    assert window is not None
+    items = [window.cmbMerge.itemText(i) for i in range(window.cmbMerge.count())]
+    assert 'Commit all changes of - user1' in items and 'Commit all changes of - user2' in items
+    assert window.tabView.rowCount() == 2
+    assert window.conflict_layer.featureCount() == 2
+    window.tabView.selectRow(0)                      # highlight works without error
+
+    window.cmbMerge.setCurrentText('Commit all changes of - user1')
+    window.runMerge()                               # resolves and starts the commit
+    assert parcels.val('SELECT name FROM parzellen WHERE id = 2') == 'mine'
+
+
+def test_logview_checkout_tag_rollback(plugin, parcels):
+    lyr = add(plugin, layer(parcels, 'user1'))
+    edit(lyr, 3, 'name', 'r1')
+    plugin.doCommit()
+
+    plugin.doLogView()
+    log = plugin.LogViewDialog
+    assert log.treeWidget.topLevelItemCount() == 2
+    assert log.treeWidget.topLevelItem(0).text(0) == '1'
+
+    plugin.doCheckout('0')
+    checkout = QgsProject.instance().mapLayersByName('parzellen (Revision: 0)')
+    assert len(checkout) == 1 and checkout[0].isValid()
+    names = {f['id']: f['name'] for f in checkout[0].getFeatures()}
+    assert names[3] == 'P3'
+
+    log.treeWidget.setCurrentItem(log.treeWidget.topLevelItem(0))      # revision 1
+    from qgis.PyQt.QtWidgets import QInputDialog
+    original = QInputDialog.getText
+    QInputDialog.getText = staticmethod(lambda *a, **k: ('Etappe 1', True))
+    try:
+        log.setTag()
+    finally:
+        QInputDialog.getText = original
+    assert 'Etappe 1' in [log.cmbTags.itemText(i) for i in range(log.cmbTags.count())]
+
+    plugin.iface.setActiveLayer(lyr)
+    plugin.doRollback(log.treeWidget.topLevelItem(1))            # revision 0
+    assert parcels.val('SELECT name FROM parzellen WHERE id = 3') == 'P3'
+    assert parcels.val('SELECT head_revision FROM versions.version_tables') == 2
+
+
+def test_revert_and_delete(plugin, parcels):
+    lyr = add(plugin, layer(parcels, 'user1'))
+    edit(lyr, 4, 'name', 'weg damit')
+    plugin.doRevert()
+    assert next(lyr.getFeatures('"id" = 4'))['name'] == 'P4'
+    assert lyr.name() == 'parzellen'
+
+    lyr.startEditing()
+    lyr.selectByExpression('"id" IN (4, 5)')
+    plugin.SelectionChanged()
+    assert plugin.actionDelete.isEnabled()
+    plugin.doDelete()
+    lyr.rollBack()
+    assert parcels.val('SELECT count(*) FROM parzellen_version', user='user1') == 3
+    assert parcels.val('SELECT count(*) FROM parzellen') == 5          # not committed yet
+
+
+def test_incremental_update_from_memory_layer(plugin, parcels):
+    lyr = add(plugin, layer(parcels, 'user1'))
+    parcels.run('GRANT CREATE, USAGE ON SCHEMA public TO user1')
+    source = QgsVectorLayer('Polygon?crs=EPSG:2056&field=name:string&field=flaeche:double',
+                            'neue_daten', 'memory')
+    from qgis.core import QgsFeature, QgsGeometry
+    features = []
+    for f in lyr.getFeatures():
+        if f['id'] == 2:
+            continue                                   # removed in the new data
+        new = QgsFeature(source.fields())
+        new.setGeometry(QgsGeometry(f.geometry()))
+        new.setAttributes([f['name'], float(f['flaeche'])])
+        features.append(new)
+    source.dataProvider().addFeatures(features)
+    QgsProject.instance().addMapLayer(source)
+
+    from pgversion.forms.incrementalLayerUpdate import IncrementalLayerUpdateDialog
+    plugin.iface.setActiveLayer(lyr)
+    dlg = IncrementalLayerUpdateDialog(plugin)
+    dlg.mMapLayerComboBox.setLayer(source)
+    dlg.doApply()
+    assert parcels.val('SELECT count(*) FROM parzellen_version', user='user1') == 4
+    # the temporary import table is gone
+    assert parcels.val("SELECT count(*) FROM pg_tables WHERE tablename LIKE 'pgvs_import_%'") == 0
+    assert lyr.name() == 'parzellen (modified)'
+
+
+def test_drop(plugin, parcels, boxes):
+    lyr_id = add(plugin, layer(parcels, 'admin1')).id()
+    plugin.doDrop()
+    assert parcels.val('SELECT count(*) FROM versions.version_tables') == 0
+    assert lyr_id not in QgsProject.instance().mapLayers()
+
+
+def test_upgrade_offered_for_2x(plugin, legacy_db, boxes):
+    from test_upgrade import build_legacy_history
+    build_legacy_history(legacy_db)
+
+    # an editor gets the upgrade dialog, but may not run it
+    add(plugin, layer(legacy_db, 'user1'))
+    plugin.doCommit()
+    dialog = plugin.tools.vsCheck
+    assert dialog is not None and dialog.mode == 'upgrade'
+    dialog.btnUpdate_clicked()
+    assert boxes[-1][0] == 'warning' and 'error' in boxes[-1][2].lower()
+    assert legacy_db.val('SELECT versions.pgvsrevision()') == '2.1.22'
+
+    # the administrator upgrades, afterwards the editor works normally
+    plugin.tools.vsCheck = None
+    add(plugin, layer(legacy_db, os.environ.get('PGUSER', 'postgres'), name='admin'))
+    plugin.doLogView()
+    plugin.tools.vsCheck.btnUpdate_clicked()
+    assert legacy_db.val('SELECT versions.pgvsrevision()') == '3.0.0'
+
+    editor = QgsProject.instance().mapLayersByName('parzellen (modified)')[0]
+    plugin.iface.setActiveLayer(editor)
+    plugin.doCommit()                       # pending work from 2.x is committed
+    assert legacy_db.val('SELECT name FROM parzellen WHERE id = 4') == 'pending1'

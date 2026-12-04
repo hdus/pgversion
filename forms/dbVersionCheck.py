@@ -2,10 +2,10 @@
 """
 /***************************************************************************
 Plugin for the Postgres Versioning System
------------------------------------------------------------------------------------------------------------------
+-------------------------------------------------------------------------------
 begin                : 2010-07-31
-copyright          : (C) 2010 by Dr. Horst Duester
-email                : horst.duester@sourcepole.ch
+copyright            : (C) 2010-2026 by Dr. Horst Duester
+email                : horst.duester@kappasys.ch
  ***************************************************************************/
 
 /***************************************************************************
@@ -16,62 +16,50 @@ email                : horst.duester@sourcepole.ch
  *   (at your option) any later version.                                   *
  *                                                                         *
  ***************************************************************************/
- This script initializes the plugin, making it known to QGIS.
 """
-from qgis.PyQt.QtCore import *
-from qgis.PyQt.QtGui import *
-from qgis.PyQt.QtWidgets import *
-from qgis.core import *
 import os
+
 from qgis.PyQt import uic
+from qgis.PyQt.QtWidgets import QDialog, QMessageBox
 
+from ..dbtools.dbtools import DbError
 
-FORM_CLASS, _ = uic.loadUiType(os.path.join(
-    os.path.dirname(__file__), 'dbVersionCheck.ui'))
+FORM_CLASS, _ = uic.loadUiType(os.path.join(os.path.dirname(__file__), 'dbVersionCheck.ui'))
 
 
 class DbVersionCheckDialog(QDialog, FORM_CLASS):
-    """
-    Class documentation goes here.
-    """
+    """Offers installation or upgrade of the pgvs database part."""
 
-    def __init__(self, myDb, pgvs_revision, install_path, type, parent=None):
-        """
-        Constructor
-        """
+    def __init__(self, myDb, pgvs_revision, install_path, mode, parent=None, on_success=None):
         QDialog.__init__(self, parent)
+        self.on_success = on_success
         self.setupUi(self)
         self.myDb = myDb
         self.install_path = install_path
-        self.type = type
+        self.mode = mode
         self.pgvs_revision = pgvs_revision
 
         self.messageTextEdit.setReadOnly(True)
         self.btnUpdate.clicked.connect(self.btnUpdate_clicked)
-        self.btnClose.clicked.connect(self.btnClose_clicked)
+        self.btnClose.clicked.connect(self.close)
 
     def btnUpdate_clicked(self):
-        fp = open(self.install_path)
-        s = fp.read()
-        success, error = self.myDb.run(s,  isolated=True)
-        
-        if error is not None:
-            QMessageBox.information(
-                None,
-                self.tr("DB error"),
-                self.tr("The following error came up when initializing the DB:"
-                        "\n{0}".format(error)))
+        with open(self.install_path, encoding='utf-8') as f:
+            script = f.read()
+        try:
+            self.myDb.execute(script)
+        except DbError as error:
+            QMessageBox.warning(
+                None, self.tr('DB error'),
+                self.tr('The following error came up when initializing the DB:\n{0}').format(error))
             return
 
-        if self.type == 'install':
-            QMessageBox.information(
-                None, self.tr('Installation'),
-                self.tr('Installation of pgvs was successful'))
+        if self.mode == 'install':
+            QMessageBox.information(None, self.tr('Installation'),
+                                    self.tr('Installation of pgvs was successful'))
         else:
-            QMessageBox.information(
-                None, self.tr('Upgrade'),
-                self.tr('Upgrade of pgvs was successful'))
-        self.close()
-
-    def btnClose_clicked(self):
+            QMessageBox.information(None, self.tr('Upgrade'),
+                                    self.tr('Upgrade of pgvs was successful'))
+        if self.on_success is not None:
+            self.on_success()
         self.close()

@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
-
 """
 /***************************************************************************
 Plugin for the Postgres Versioning System
------------------------------------------------------------------------------------------------------------------
+-------------------------------------------------------------------------------
 begin                : 2010-07-31
-copyright          : (C) 2010 by Dr. Horst Duester
-email                : horst.duester@sourcepole.ch
+copyright            : (C) 2010-2026 by Dr. Horst Duester
+email                : horst.duester@kappasys.ch
  ***************************************************************************/
 
 /***************************************************************************
@@ -17,25 +16,17 @@ email                : horst.duester@sourcepole.ch
  *   (at your option) any later version.                                   *
  *                                                                         *
  ***************************************************************************/
- This script initializes the plugin, making it known to QGIS.
 """
-
-from qgis.PyQt.QtWidgets import QDialog
 import os
+
 from qgis.PyQt import uic
+from qgis.PyQt.QtWidgets import QDialog
 
-
-FORM_CLASS, _ = uic.loadUiType(os.path.join(
-    os.path.dirname(__file__), 'help.ui'))
+FORM_CLASS, _ = uic.loadUiType(os.path.join(os.path.dirname(__file__), 'help.ui'))
 
 
 class HelpDialog(QDialog, FORM_CLASS):
-    """
-    Class documentation goes here.
-    """
+
     def __init__(self, parent=None):
-        """
-        Constructor
-        """
         QDialog.__init__(self, parent)
         self.setupUi(self)

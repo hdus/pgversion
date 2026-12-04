@@ -2,10 +2,10 @@
 """
 /***************************************************************************
 Tools for Database Management
-------------------------------------------------------------------------------------------------------------------
-begin                 : 2010-07-31
-copyright           : (C) 2010 by Dr. Horst Duester
-email                 :  horst.duester@sourcepole.ch
+-------------------------------------------------------------------------------
+begin                : 2010-07-31
+copyright            : (C) 2010-2026 by Dr. Horst Duester
+email                : horst.duester@kappasys.ch
  ***************************************************************************/
 
 /***************************************************************************
@@ -17,584 +17,410 @@ email                 :  horst.duester@sourcepole.ch
  *                                                                         *
  ***************************************************************************/
 """
-from qgis.PyQt.QtCore import *
-from qgis.PyQt.QtGui import *
-from qgis.PyQt.QtWidgets import *
-#from qgis.PyQt.QtSql import *
-from qgis.gui import *
-from qgis.core import *
-from .forms.dbVersionCheck import DbVersionCheckDialog
-from datetime import datetime
-from .dbtools.dbtools import *
 import os
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime
+
+from qgis.core import (
+    Qgis,
+    QgsCredentials,
+    QgsDataSourceUri,
+    QgsFeature,
+    QgsProject,
+    QgsVectorLayer,
+)
+from qgis.PyQt.QtCore import QObject, Qt
+from qgis.PyQt.QtWidgets import QApplication, QMessageBox, QTableWidgetItem
+
+from .dbtools.dbtools import DbError, DbObj, qualified_name, sql
+from .forms.dbVersionCheck import DbVersionCheckDialog
+
+PGVS_REVISION = '3.0.0'
+PLUGIN_PATH = os.path.dirname(os.path.abspath(__file__))
+INSTALL_SQL = os.path.join(PLUGIN_PATH, 'sql', 'pgvs_install.sql')
+
+# log columns that are not shown in the conflict table
+_INTERNAL_COLUMNS = ('action', 'systime', 'commit', 'base_revision', 'rev_to')
+
+
+@dataclass
+class VersionedTable:
+    """A table under pgvs versioning (row of versions.version_tables)."""
+    version_table_id: int
+    schema: str
+    table: str
+    view: str
+    pkey: str
+    geom: str
+
+    @property
+    def name(self):
+        """Argument for the pgvs functions."""
+        return qualified_name(self.schema, self.table)
+
+    @property
+    def log(self):
+        """Log table as psycopg2 identifier."""
+        return sql.Identifier('versions', f'{self.schema}_{self.table}_version_log')
+
+    @property
+    def log_name(self):
+        return f'{self.schema}_{self.table}_version_log'
+
+
+@contextmanager
+def wait_cursor():
+    QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+    try:
+        yield
+    finally:
+        QApplication.restoreOverrideCursor()
+
+
+def as_tuple(revision):
+    try:
+        return tuple(int(x) for x in str(revision).split('.'))
+    except ValueError:
+        return (0,)
 
 
 class PgVersionTools(QObject):
 
     def __init__(self, parent):
         QObject.__init__(self, parent)
-        self.pgvsRevision = '3.0.0'
+        self.pgvsRevision = PGVS_REVISION
         self.parent = parent
         self.iface = parent.iface
-        self.layer_list = parent.layer_list
+        self._dbs = {}
+        self.vsCheck = None
+
+    # -----------------------------------------------------------------
+    # connections
+    # -----------------------------------------------------------------
+    def db_for_uri(self, uri):
+        """Cached connection for a QgsDataSourceUri.
+
+        Handles pg_service, QGIS authentication configurations and asks
+        for missing credentials like QGIS does.
+        """
+        key = uri.connectionInfo(False)
+        db = self._dbs.get(key)
+        if db is not None and not db.conn.closed:
+            return db
+
+        try:
+            db = DbObj(dsn=uri.connectionInfo(True), service=uri.service() or None)
+        except DbError as error:
+            if uri.authConfigId():
+                raise
+            db = self._ask_credentials(uri, str(error))
+        self._dbs[key] = db
+        return db
+
+    def _ask_credentials(self, uri, message):
+        realm = uri.connectionInfo(False)
+        user, password = uri.username(), uri.password()
+        while True:
+            ok, user, password = QgsCredentials.instance().get(realm, user, password, message)
+            if not ok:
+                raise DbError(self.tr('No database connection established.'))
+            uri.setUsername(user)
+            uri.setPassword(password)
+            try:
+                db = DbObj(dsn=uri.connectionInfo(True), service=uri.service() or None)
+            except DbError as error:
+                message = str(error)
+                continue
+            QgsCredentials.instance().put(realm, user, password)
+            return db
+
+    def layerDB(self, connectionName, layer):
+        """Connection of a layer (None for non-PostgreSQL layers)."""
+        if not self.is_postgres(layer):
+            return None
+        return self.db_for_uri(QgsDataSourceUri(layer.source()))
+
+    def close_all(self):
+        for db in self._dbs.values():
+            db.close()
+        self._dbs.clear()
+
+    # -----------------------------------------------------------------
+    # layer properties
+    # -----------------------------------------------------------------
+    @staticmethod
+    def is_postgres(layer):
+        return (layer is not None
+                and layer.type() == Qgis.LayerType.Vector
+                and layer.dataProvider() is not None
+                and layer.dataProvider().name() == 'postgres')
+
+    @staticmethod
+    def layer_uri(layer):
+        return QgsDataSourceUri(layer.source())
+
+    def layerSchema(self, layer):
+        return self.layer_uri(layer).schema() or 'public'
+
+    def layerTable(self, layer):
+        return self.layer_uri(layer).table()
+
+    def layerGeomCol(self, layer):
+        return self.layer_uri(layer).geometryColumn()
+
+    def layerKeyCol(self, layer):
+        return self.layer_uri(layer).keyColumn()
+
+    # -----------------------------------------------------------------
+    # pgvs metadata
+    # -----------------------------------------------------------------
+    def versioned_table(self, layer):
+        """VersionedTable of a layer showing a *_version view or the
+        versioned table itself, else None."""
+        if not self.is_postgres(layer):
+            return None
+        table = self.layerTable(layer)
+        if not table or table.lstrip().startswith('('):     # query layer (checkout, diff)
+            return None
+        try:
+            db = self.layerDB('versioned_table', layer)
+            if not db.pgvs_installed():
+                return None
+            row = db.row("""
+                SELECT version_table_id, version_table_schema, version_table_name,
+                       version_view_name, version_view_pkey, version_view_geometry_column
+                  FROM versions.version_tables
+                 WHERE (version_view_schema = %(s)s AND version_view_name = %(t)s)
+                    OR (version_table_schema = %(s)s AND version_table_name = %(t)s)""",
+                         {'s': self.layerSchema(layer), 't': table})
+        except DbError:
+            return None
+        if row is None:
+            return None
+        return VersionedTable(row['version_table_id'], row['version_table_schema'],
+                              row['version_table_name'], row['version_view_name'],
+                              row['version_view_pkey'], row['version_view_geometry_column'])
+
+    def hasVersion(self, layer):
+        """True if the layer shows a *_version view of pgvs."""
+        vt = self.versioned_table(layer)
+        return vt is not None and self.layerTable(layer) == vt.view
+
+    def versionExists(self, layer):
+        """True if the table of the layer is versioned already."""
+        return self.versioned_table(layer) is not None
+
+    def hasSerial(self, layer):
+        """Primary key with sequence (serial, identity or DEFAULT nextval)."""
+        db = self.layerDB('hasSerial', layer)
+        if db is None:
+            return False
+        return db.value("""
+            SELECT EXISTS (
+                SELECT 1
+                  FROM pg_index i
+                  JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
+                  LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+                 WHERE i.indrelid = to_regclass(%s) AND i.indisprimary
+                   AND (a.attidentity <> ''
+                        OR pg_get_expr(d.adbin, d.adrelid) LIKE 'nextval(%%'))""",
+                        (qualified_name(self.layerSchema(layer), self.layerTable(layer)),)) is True
+
+    def isModified(self, layer):
+        """True if the current user has uncommitted changes in the layer."""
+        vt = self.versioned_table(layer)
+        if vt is None:
+            return False
+        try:
+            return self.layerDB('isModified', layer).value(
+                sql.SQL('SELECT EXISTS (SELECT 1 FROM {} '
+                        'WHERE NOT commit AND project = versions.pgvs_user())').format(vt.log)) is True
+        except DbError:
+            return False
+
+    def setModified(self, layer_ids):
+        """Mark versioned layers with uncommitted changes with '(modified)'."""
+        for layer_id in set(layer_ids):
+            layer = QgsProject.instance().mapLayer(layer_id)
+            if layer is None:
+                continue
+            name = layer.name().replace(' (modified)', '')
+            layer.setName(name + ' (modified)' if self.isModified(layer) else name)
+
+    def vectorLayerExists(self, name):
+        return any(layer.type() == Qgis.LayerType.Vector
+                   and layer.name() == name and layer.isValid()
+                   for layer in QgsProject.instance().mapLayers().values())
 
     def layerRepaint(self):
         for layer in self.iface.mapCanvas().layers():
             layer.triggerRepaint()
 
-    def layerDB(self, connectionName, layer):
-        myUri = QgsDataSourceUri(layer.source())
-        if layer.dataProvider().name() == 'postgres':
-            if myUri.service() != '':
-                myDb = DbObj(pluginname=connectionName,
-                             typ='pg', 
-                             service=myUri.service())            
-            elif myUri.username() == '':
-                connectionInfo = myUri.connectionInfo()
-                (success, user, password) = QgsCredentials.instance().get(
-                    connectionInfo, None, None)
-                
-                QgsCredentials.instance().put(connectionInfo, user, password)
-                myUri.setPassword(password)
-                myUri.setUsername(user)
-#            try:
-                myDb = DbObj(pluginname=connectionName,
-                             typ='pg', 
-                             hostname=myUri.host(),
-                             port=myUri.port(), 
-                             dbname=myUri.database(),
-                             username=myUri.username(),
-                             password=myUri.password())
-            else:
-                myDb = DbObj(pluginname=connectionName,
-                             typ='pg', 
-                             hostname=myUri.host(),
-                             port=myUri.port(), 
-                             dbname=myUri.database(),
-                             username=myUri.username(),
-                             password=myUri.password())
-            return myDb
-#        except:
-#                QMessageBox.information(
-#                    None, self.tr('Error'),
-#                    self.tr('No Database Connection Established.'))
-#                return None
+    # -----------------------------------------------------------------
+    # conflicts
+    # -----------------------------------------------------------------
+    def conflicts(self, layer):
+        vt = self.versioned_table(layer)
+        if vt is None:
+            return []
+        return self.layerDB('conflicts', layer).query(
+            'SELECT * FROM versions.pgvscheck(%s) ORDER BY objectkey', (vt.name,))
 
-    def setConfTable(self, theLayer):
-        provider = theLayer.dataProvider()
-        uri = provider.dataSourceUri()
-        myDb = layerDB('setConfTable', theLayer)
-        mySchema = QgsDataSourceUri(uri).schema()
-        myTable = QgsDataSourceUri(uri).table()
-        if len(mySchema) == 0:
-            mySchema = 'public'
-
-        myTable = myTable.remove("_version")
-        sql = "select versions.pgvscommit('" + mySchema + "." + myTable + "')"
-        result,  error = myDb.read(sql)
-        
-        
-    def hasSerial(self,  theLayer):
-            try:
-                myLayerUri = QgsDataSourceUri(theLayer.source())
-            except:
-                return False
-                
-            myDb = self.layerDB('hasSerial', theLayer)
-
-            if myDb is None:
-                return None
-
-            if len(myLayerUri.schema()) == 1:
-                schema = 'public'
-            else:
-                schema = myLayerUri.schema()        
-                
-            layer_table = schema+'.'+myLayerUri.table()
-            return myDb.hasSerial(layer_table)
-
-    def hasVersion(self, theLayer):
-
-            try:
-                myLayerUri = QgsDataSourceUri(theLayer.source())
-            except:
-#                error = self.tr("Please select a versioned layer to display its log information.")
-#                QMessageBox.warning(None,  self.tr('No versioned layer selected'),  str(error))
-                return False
-            myDb = self.layerDB('hasVersion', theLayer)
-
-            if myDb is None:
-                return None
-
-            if len(myLayerUri.schema()) == 1:
-                schema = 'public'
-            else:
-                schema = myLayerUri.schema()
-            
-            pgversion_exists = myDb.exists('table', 'versions.version_tables')    
-                        
-            if pgversion_exists:
-
-# Nur ausführen, wenn es sich nicht um einen Zeitstand eines Layers handel                
-                if 'SELECT' not in myLayerUri.table().upper():
-                    sql = """
-                        select exists (
-                            select version_table_name 
-                            from versions.version_tables import 
-                            where version_view_schema = '%s' 
-                                and version_view_name = '%s')""" % (schema, myLayerUri.table())
-                    
-                    result,  error = myDb.read(sql)
-                    if error == None:
-                        if result['EXISTS'][0]:
-                            return True
-                        else:
-                            return False
-                else:
-                    return False
-            else:
-                return False
-#            else:
-#                QMessageBox.warning(None,  self.tr('Init error'),  str(error))
-    
-    def isModified(self, myLayer=None):
-        if myLayer is None:
-            return None
-        myLayerUri = QgsDataSourceUri(myLayer.source())
-        myDb = self.layerDB('isModified', myLayer)
-
-        if myDb is None:
+    def confRecords(self, layer):
+        """Entries of the conflict combo box, None without conflicts."""
+        conflicts = self.conflicts(layer)
+        if not conflicts:
             return None
 
-        if len(myLayerUri.schema()) == 0:
-            schema = 'public'
-        else:
-            schema = myLayerUri.schema()
+        def stamp(ms):
+            return datetime.fromtimestamp(float(ms) / 1000.0).strftime('%x %H:%M:%S')
 
-        sql = """select exists (
-          select project
-          from versions."%s_%s_log"
-          where project = '%s' and not commit)""" % (
-              schema, myLayerUri.table(), myDb.dbUser())
-        result,  error = myDb.read(sql)
+        users = []
+        for c in conflicts:
+            for user in (c['myuser'], c['conflict_user']):
+                entry = 'Commit all changes of - %s' % user
+                if entry not in users:
+                    users.append(entry)
+        records = [self.tr('select Candidate')] + users
+        for c in conflicts:
+            for user, ms in ((c['myuser'], c['mysystime']), (c['conflict_user'], c['conflict_systime'])):
+                records.append('{0} - {1} - {2}'.format(c['objectkey'], user.strip(), stamp(ms)))
+        return records
 
-        if result["EXISTS"][0]:
-            return True
-        else:
-            return False
-            
-    def setModified(self, layer_list):
-        layer_list = list(set(layer_list))
-        for i in range(len(layer_list)):
-            map_layer = QgsProject().instance().mapLayer(layer_list[i])
-            if self.isModified(map_layer):
-                if '(modified)' not in map_layer.name():
-                    map_layer.setName(map_layer.name() + ' (modified)')
-            else:
-                map_layer.setName(map_layer.name().replace(' (modified)', ''))
+    def conflict_log_ids(self, layer):
+        ids = []
+        for c in self.conflicts(layer):
+            ids += [c['myversion_log_id'], c['conflict_version_log_id']]
+        return ids
 
-    def vectorLayerExists(self, myName):
-        layermap = QgsProject().instance().mapLayers()
-        for layer in layermap:
-            if layermap[layer].type() == QgsMapLayer.VectorLayer and layermap[
-                    layer].name() == myName:
-                if layermap[layer].isValid():
-                    return True
-                else:
-                    return False
+    def tableRecords(self, layer):
+        """(rows, column names) of the conflicting versions for the grid."""
+        vt = self.versioned_table(layer)
+        ids = self.conflict_log_ids(layer)
+        if vt is None or not ids:
+            return None
+        db = self.layerDB('tableRecords', layer)
+        rows = db.query(sql.SQL('SELECT * FROM {} WHERE version_log_id = ANY(%s) ORDER BY {}, version_log_id')
+                        .format(vt.log, sql.Identifier(vt.pkey)), (ids,))
+        if not rows:
+            return None
+        hidden = set(_INTERNAL_COLUMNS) | {vt.geom, 'project', 'revision', 'logmsg', 'version_log_id'}
+        cols = ['project', 'revision', 'logmsg'] + \
+               [c for c in rows[0].keys() if c not in hidden] + ['version_log_id']
+        return rows, cols
 
-    def versionExists(self, layer):
+    def conflictLayer(self, layer):
+        """Memory-free postgres layer of the conflicting log rows."""
+        vt = self.versioned_table(layer)
+        ids = self.conflict_log_ids(layer)
+        if vt is None or not ids:
+            return None
+        uri = QgsDataSourceUri(layer.source())
+        subset = 'version_log_id IN (%s)' % ','.join(str(int(i)) for i in ids)
+        uri.setDataSource('versions', vt.log_name, vt.geom, subset, 'version_log_id')
+        conflict_layer = QgsVectorLayer(uri.uri(False), vt.table + '_conflicts', 'postgres')
+        conflict_layer.loadNamedStyle(os.path.join(PLUGIN_PATH, 'legends', 'conflict.qml'))
+        return conflict_layer
 
-        myDb = self.layerDB('versionExists', layer)
-        provider = layer.dataProvider()
-        uri = provider.dataSourceUri()
-
-        try:
-            myTable = QgsDataSourceUri(uri).table()
-            mySchema = QgsDataSourceUri(uri).schema()
-
-            if "versions.pgvscheckout" in myTable:
-                QMessageBox.warning(
-                    None,
-                    self.tr("Layer error"),
-                    self.tr("Please select a postgres layer for versioning."))
-                return True
-
-            if mySchema == '':
-                mySchema = 'public'
-
-            sql = (
-            """select version_table_schema as schema, version_table_name as table 
-                from versions.version_tables 
-                where (
-                  version_view_schema = '{schema}' 
-                    and version_view_name = '{table}') or (version_table_schema = '{schema}' 
-                    and version_table_name = '{table}')
-            """).format(schema=mySchema, table=myTable)
-                    
-            result,  error = myDb.read(sql)
-
-            if result is not None and len(result) > 0:
-                QMessageBox.information(
-                    None, '',
-                    self.tr('Table {schema}.{table} is already '
-                            'versionized').format(
-                        schema=mySchema, table=myTable))
-                return True
-            else:
-                return False
-        except Exception as e:
-            return True
-
-    def createGridView(self, tabView, tabData, headerText, colWidth,
-                       rowHeight):
-
-        numCols = len(headerText)
-        startVal = 0
-
-        numRows = len(tabData[headerText[0].upper()])
-
+    # -----------------------------------------------------------------
+    # grid and memory layer
+    # -----------------------------------------------------------------
+    @staticmethod
+    def createGridView(tabView, rows, headers, colWidth=100, rowHeight=10):
         tabView.clear()
-        tabView.setColumnCount(numCols)
-
-        tabView.setRowCount(numRows)
-
-        tabView.sortItems(2)
-        col = startVal
-
-        i = 0
-        for text in headerText:
-            headerItem = QTableWidgetItem()
-            headerItem.setData(Qt.DisplayRole, text)
-            tabView.setHorizontalHeaderItem(i, headerItem)
-            i = i + 1
-
-        for i in range(0, numRows):
-            col = startVal
-            
-            for text in headerText:
-                myItem = QTableWidgetItem()
-                myItem.setData(Qt.DisplayRole, tabData[text.upper()][i])
-                tabView.setItem(i, col, myItem)
-                myItem.setSelected(False)
-                col = col + 1
-        return
-
-    def confRecords(self, theLayer):
-        confRecords = []
-        myDb = self.layerDB('commit', theLayer)
-        mySchema = self.layerSchema(theLayer)
-        myTable = self.layerTable(theLayer).replace('_version', '')
-
-        sql = """
-                select version_table_schema as schema, version_table_name as table 
-                from versions.version_tables 
-                where version_view_schema = '{0}' 
-                    and version_view_name = '{1}' """.format(mySchema, myTable)
-        result,  error = myDb.read(sql)
-
-        if result is not None and len(result) == 0:
-            QMessageBox.information(
-                None, '',
-                self.tr('Table {0}.{1} is not versionized').format(
-                    self.mySchema,  self.myTable))
-            return None
-        else:
-            sql = "select count(myuser) from versions.pgvscheck('%s.%s')" % (mySchema, myTable)
-            check,  error = myDb.read(sql)
-
-        if check["COUNT"][0] != 0 :
-            sql = "select * from versions.pgvscheck('%s.%s') order by objectkey" % (mySchema, myTable)
-            result,  error = myDb.read(sql)
-            myDb.close()
-
-            for i in range(len(result["CONFLICT_USER"])):
-                confRecords.append("Commit all changes of - %s" % (
-                    result['MYUSER'][i]))
-                confRecords.append("Commit all changes of - %s" % (
-                    result['CONFLICT_USER'][i]))
-
-            confRecords = list(set(confRecords))
-
-            for i in range(len(result["CONFLICT_USER"])):
-                resString = "{0} - {1} - {2}".format(result["OBJECTKEY"][i], 
-                                                                    result["MYUSER"][i].strip(), 
-                                                                    datetime.strftime(datetime.fromtimestamp(float(result["MYSYSTIME"][i]) / 1000.0), "%x %H:%M:%S")
-                                                                )
-                confRecords.append(resString)
-                resString = "{0} - {1} - {2}".format(result["OBJECTKEY"][i], 
-                                                                    result["CONFLICT_USER"][i].strip(), 
-                                                                    datetime.strftime(datetime.fromtimestamp(float(result["CONFLICT_SYSTIME"][i]) / 1000.0), "%x %H:%M:%S")
-                                                                )
-                confRecords.append(resString)
-            confRecords.insert(0, self.tr('select Candidate'))
-            return confRecords
-        else:
-            return None
-
-    def tableRecords(self, theLayer):
-        myDb = self.layerDB('tableRecords', theLayer)
-        mySchema = self.layerSchema(theLayer)
-        myTable = self.layerTable(theLayer)
-        geomCol = self.layerGeomCol(theLayer)
-
-        sql = "select * from versions.version_tables \
-          where version_view_schema = '%s' and version_view_name = '%s'" % (
-              mySchema, myTable)
-        layer,  error = myDb.read(sql)
-
-        sql = "select objectkey, myversion_log_id, conflict_version_log_id \
-          from versions.pgvscheck('%s.%s')" % (mySchema, myTable.replace(
-              "_version", ""))
-
-        result,  error = myDb.read(sql)
-        timeListString = ''
-        keyString = ''
-
-        for i in range(len(result["OBJECTKEY"])):
-            timeListString += "%s,%s," % (result["MYVERSION_LOG_ID"][i], result["CONFLICT_VERSION_LOG_ID"][i])
-            keyString += "%s," % result["OBJECTKEY"][i]
-
-        timeListString = timeListString[0:len(timeListString) - 1]
-        keyString = keyString[0:len(keyString) - 1]
-
-        sql = """
-                select * from versions."%s_%s_log" 
-                where version_log_id in (%s)
-                order by %s""" % (mySchema, myTable, timeListString, layer["VERSION_VIEW_PKEY"][0])
-
-        result,  error = myDb.read(sql)
-
-        if error == None:
-            cols = myDb.cols(sql)
-            cols.remove('ACTION')
-            cols.remove('SYSTIME')
-            cols.remove('COMMIT')
-            for internal in ('BASE_REVISION', 'REV_TO'):
-                if internal in cols:
-                    cols.remove(internal)
-            cols.remove(geomCol.upper())
-
-            cols.insert(0, cols.pop(-1))
-            cols.insert(0, cols.pop(-1))
-            cols.insert(0, cols.pop(-1))
-
-            resultArray = []
-            resultArray.append(result)
-            resultArray.append(cols)
-
-            myDb.close()
-            if len(resultArray) != 0:
-                return resultArray
-            else:
-                return None
-        else:
-            return None
-
-    def conflictLayer(self, theLayer):
-        provider = theLayer.dataProvider()
-        uri = provider.dataSourceUri()
-        myDb = self.layerDB('getConflictLayer', theLayer)
-        mySchema = QgsDataSourceUri(uri).schema()
-        myTable = QgsDataSourceUri(uri).table()
-        if len(mySchema) == 0:
-            mySchema = 'public'
-
-        sql = """
-                select * from versions.version_tables 
-                where version_view_schema = '%s' and version_view_name = '%s'""" % (mySchema, myTable)
-        layer,  error = myDb.read(sql)
-
-        uri = QgsDataSourceUri()
-
-        if myDb.dbService() != '':
-            uri.setEncodedUri(f"service={myDb.dbService()}")
-        else:
-            uri.setEncodeUri(f"host={myDb.dbHost()} port={myDb.dbPort()} dbname={myDb.dbName()} user={myDb.dbUser()} password={myDb.dbPasswd()}")
-
-        sql = """
-                select * from versions.pgvscheck('{0}.{1}')
-                """.format(mySchema,  myTable.replace("_version", ''))
-                
-        result,  error = myDb.read(sql)
-        myFilter = ''
-        if result != None:
-            for i in range(len(result["OBJECTKEY"])):
-                key = result["OBJECTKEY"][i]
-                mysystime = result["MYSYSTIME"][i]
-                systime = result["CONFLICT_SYSTIME"][i]
-                myFilter += "({0}={1} and systime = {2}) or ({0} = {1} and systime = {3}) or ".format(
-                                                                                                    layer["VERSION_VIEW_PKEY"][0],  
-                                                                                                    key, 
-                                                                                                    systime, 
-                                                                                                    mysystime)
-    
-            if len(myFilter) > 0:
-                myFilter = myFilter[0:len(myFilter) - 4]
-                uri.setDataSource(
-                    "versions", 
-                    "%s_%s_log" % (mySchema, myTable), 
-                    layer["VERSION_VIEW_GEOMETRY_COLUMN"][0], 
-                    myFilter, layer["VERSION_VIEW_PKEY"][0])
-                    
-                layerName = myTable + "_conflicts"
-                vLayer = QgsVectorLayer(uri.uri(), layerName, "postgres")
-                userPluginPath = QFileInfo(
-                    QgsApplication.qgisAuthDatabaseFilePath()).path() + "/python/plugins/pgversion/"
-                vLayer.setRenderer(None)
-                vLayer.loadNamedStyle(userPluginPath + "/legends/conflict.qml")
-                return vLayer
+        tabView.setColumnCount(len(headers))
+        tabView.setRowCount(len(rows))
+        tabView.setHorizontalHeaderLabels(headers)
+        for r, row in enumerate(rows):
+            for c, name in enumerate(headers):
+                item = QTableWidgetItem()
+                item.setData(Qt.ItemDataRole.DisplayRole, row.get(name))
+                tabView.setItem(r, c, item)
 
     def create_memory_layer(self, layer, name):
-        feats = [feat for feat in layer.getFeatures()]
-        if layer.geometryType() == 0:
-            layer_type = 'MultiPoint?crs=' + layer.crs().authid()
-        if layer.geometryType() == 1:
-            layer_type = 'MultiLineString?crs=' + layer.crs().authid()
-        if layer.geometryType() == 2:
-            layer_type = 'MultiPolygon?crs=' + layer.crs().authid()
-        
-        try:
-            mem_layer = QgsVectorLayer(layer_type, name, "memory")
-    
-            mem_layer_data = mem_layer.dataProvider()
-            mem_layer.startEditing()
-    
-            attr = feats[0].fields()
-            mem_layer_data.addAttributes(attr)
-            mem_layer.updateFields()
-    
-            feat = QgsFeature()
-            for feature in feats:
-                feat.setGeometry(feature.geometry())
-                feat.setAttributes(feature.attributes())
-                mem_layer.addFeature(feature)
-                mem_layer.updateExtents()
-    
-            mem_layer.commitChanges()
-            return mem_layer
-        except:
+        features = list(layer.getFeatures())
+        if not features:
             self.iface.messageBar().pushMessage(
-                'Warning',
-                self.tr('No diffs to HEAD detected!'),
-                level=Qgis.MessageLevel(1), duration=3)            
+                'Warning', self.tr('No diffs to HEAD detected!'),
+                level=Qgis.MessageLevel.Warning, duration=3)
             return None
+        geometry = {
+            Qgis.GeometryType.Point: 'MultiPoint',
+            Qgis.GeometryType.Line: 'MultiLineString',
+            Qgis.GeometryType.Polygon: 'MultiPolygon',
+        }.get(layer.geometryType(), 'None')
+        mem_layer = QgsVectorLayer('%s?crs=%s' % (geometry, layer.crs().authid()), name, 'memory')
+        provider = mem_layer.dataProvider()
+        provider.addAttributes(layer.fields().toList())
+        mem_layer.updateFields()
+        copies = []
+        for feature in features:
+            copy = QgsFeature(mem_layer.fields())
+            copy.setGeometry(feature.geometry())
+            copy.setAttributes(feature.attributes())
+            copies.append(copy)
+        provider.addFeatures(copies)
+        mem_layer.updateExtents()
+        return mem_layer
 
-    def file_path(name, base_path=None):
-        if not base_path:
-            base_path = os.path.dirname(os.path.realpath(__file__))
-        return os.path.join(base_path, name)
-
-# Check the revision of the DB-Functions
-    def check_PGVS_revision(self, myDb):
-        create_version_path = os.path.join(self.parent.plugin_path, 'sql', 'pgvs_install.sql')
-
-        if not myDb.exists('table', 'versions.version_tables'):
-            self.vsCheck = DbVersionCheckDialog(
-                myDb, '', create_version_path, 'install')
-
-            revisionMessage = self.tr("""
+    # -----------------------------------------------------------------
+    # revision of the database part
+    # -----------------------------------------------------------------
+    def check_PGVS_revision(self, db):
+        """True if pgvs is installed in the expected revision. Otherwise
+        offers installation or upgrade and returns False."""
+        try:
+            if not db.pgvs_installed():
+                self.vsCheck = DbVersionCheckDialog(db, '', INSTALL_SQL, 'install',
+                                                    on_success=self._after_install)
+                self.vsCheck.messageTextEdit.setText(self.tr("""
 pgvs is not installed in the selected DB.
 Please contact your DB-administrator to install the DB-functions from the file:
 
 %s
 
-If you have appropriate DB permissions you can install the DB 
-functions directly with click on Install pgvs.""" % (create_version_path))
-
-            self.vsCheck.messageTextEdit.setText(revisionMessage)
-            self.vsCheck.btnUpdate.setText('Install pgvs')
-            self.vsCheck.show()
-            return False
-        else:
-            result, error = myDb.read('select pgvsrevision from versions.pgvsrevision()')
-            
-            if error != None:
-                QMessageBox.information(None, '',  str(error))
+If you have appropriate DB permissions you can install the DB
+functions directly with click on Install pgvs.""") % INSTALL_SQL)
+                self.vsCheck.btnUpdate.setText(self.tr('Install pgvs'))
+                self.vsCheck.show()
                 return False
 
-            db_revision = result["PGVSREVISION"][0]
+            db_revision = db.value('SELECT versions.pgvsrevision()')
+        except DbError as error:
+            QMessageBox.warning(None, self.tr('DB error'), str(error))
+            return False
 
-            def as_tuple(revision):
-                try:
-                    return tuple(int(x) for x in revision.split('.'))
-                except (AttributeError, ValueError):
-                    return (0,)
-
-            if as_tuple(db_revision) < as_tuple(self.pgvsRevision):
-                self.vsCheck = DbVersionCheckDialog(
-                    myDb, db_revision, create_version_path, 'upgrade')
-                revisionMessage = self.tr("""
-The Plugin expects pgvs revision %s but DB-functions of revision %s are installed. 
+        if as_tuple(db_revision) < as_tuple(self.pgvsRevision):
+            self.vsCheck = DbVersionCheckDialog(db, db_revision, INSTALL_SQL, 'upgrade',
+                                                on_success=self._after_install)
+            self.vsCheck.messageTextEdit.setText(self.tr("""
+The Plugin expects pgvs revision %s but DB-functions of revision %s are installed.
 Please contact your DB-administrator to upgrade the DB-functions from the file:
 
 %s
 
 If you have appropriate DB permissions you can update the DB directly with click on DB-Update.""") % (
-                    self.pgvsRevision, db_revision, create_version_path)
+                self.pgvsRevision, db_revision, INSTALL_SQL))
+            self.vsCheck.btnUpdate.setText(self.tr('Upgrade pgvs to Revision %s') % self.pgvsRevision)
+            self.vsCheck.show()
+            return False
 
-                self.vsCheck.messageTextEdit.setText(revisionMessage)
-                self.vsCheck.btnUpdate.setText(self.tr(
-                    'Upgrade pgvs to Revision %s') % (self.pgvsRevision))
-                self.vsCheck.show()
-                return False
-
-            if as_tuple(db_revision)[0] > as_tuple(self.pgvsRevision)[0]:
-                QMessageBox.warning(
-                    None, self.tr('pgvs revision'),
-                    self.tr('The database uses pgvs revision {0}, this plugin supports {1}. '
-                            'Please update the PgVersion plugin.').format(
-                                db_revision, self.pgvsRevision))
-                return False
+        if as_tuple(db_revision)[0] > as_tuple(self.pgvsRevision)[0]:
+            QMessageBox.warning(
+                None, self.tr('pgvs revision'),
+                self.tr('The database uses pgvs revision {0}, this plugin supports {1}. '
+                        'Please update the PgVersion plugin.').format(db_revision, self.pgvsRevision))
+            return False
         return True
 
-    def getFieldNames(self, vLayer):
-        myList = self.getFieldList(vLayer)
+    def _after_install(self):
+        """Refresh the state of the loaded layers after install/upgrade."""
+        layer_list = getattr(self.parent, 'layer_list', None)
+        if layer_list is not None:
+            for layer in QgsProject.instance().mapLayers().values():
+                self.parent.add_layer(layer)
+            self.setModified(layer_list)
 
-        fieldList = []
-        for (k, attr) in myList.iteritems():
-            fieldList.append(unicode(attr.name(), 'latin1'))
-
-        return fieldList
-
-    def getFieldList(self, vlayer):
-        fProvider = vlayer.dataProvider()
-        myFields = fProvider.fields().toList()
-        return myFields
-
-    def layerGeomCol(self, layer):
-        return QgsDataSourceUri(self.layerUri(layer)).geometryColumn()
-
-    def layerSchema(self, layer):
-        mySchema = QgsDataSourceUri(self.layerUri(layer)).schema()
-        if len(mySchema) == 0:
-            mySchema = 'public'
-        return mySchema
-
-    def layerTable(self, layer):
-        return QgsDataSourceUri(self.layerUri(layer)).table()
-
-    def layerName(self, layer):
-        return QgsDataSourceUri(layer.name())
-
-    def layerKeyCol(self, layer):
-        return QgsDataSourceUri(self.layerUri(layer)).keyColumn()
-
-    def layerUri(self, layer):
-        provider = layer.dataProvider()
-        return provider.dataSourceUri()
-
-    def layerGeometryType(self, layer):
-        return layer.geometryType()
-
-    def layerHost(self, layer):
-        return QgsDataSourceUri(self.layerUri(layer)).host()
-
-    def layerPassword(self, layer):
-        return QgsDataSourceUri(self.layerUri(layer)).password()
-
-    def layerPort(self, layer):
-        return QgsDataSourceUri(self.layerUri(layer)).port()
-
-    def layerUsername(self, layer):
-        return QgsDataSourceUri(self.layerUri(layer)).username()
+    def show_error(self, title, error):
+        QMessageBox.warning(None, title, str(error))

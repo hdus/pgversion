@@ -29,3 +29,23 @@ jobs:
           python-version: '3.12'
       - run: pip install pytest psycopg2-binary
       - run: pytest -q tests
+
+  plugin:
+    runs-on: ubuntu-latest
+    container: qgis/qgis:release-3_40
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: postgres
+      PGUSER: postgres
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --break-system-packages pytest psycopg2-binary || python3 -m pip install pytest psycopg2-binary
+      - run: python3 -m pytest -q tests

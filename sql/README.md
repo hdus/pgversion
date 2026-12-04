@@ -95,6 +95,7 @@ conflicts exist. Resolve them with `pgvsmerge` (keep yours or take theirs).
 | `pgvscheckout(NULL::s.t, rev [, filter])` | Table content at revision `rev`. |
 | `pgvsrollback('s.t', rev)` | Makes the content of `rev` the new HEAD as a new revision; nothing in the history is lost. |
 | `pgvsincrementalupdate('new.layer', 's.t')` | Turns the differences between a new layer and `s.t` into your uncommitted edits. |
+| `pgvsalter('s.t', 'action')` | Changes the structure of the table and keeps the history, e.g. `'ADD COLUMN status text'`, `'DROP COLUMN alt'`, `'ALTER COLUMN flaeche TYPE integer USING round(flaeche)'`, `'RENAME COLUMN name TO bezeichnung'`. Only for the owner; nobody may have uncommitted changes. |
 | `pgvsdrop('s.t')` | Removes versioning (view, log, metadata). The table stays. Refused while anybody has uncommitted edits. |
 | `pgvsrevision()` | Installed revision. |
 
@@ -108,8 +109,12 @@ or quoted (`'"My Schema"."My Table"'`).
 * None of these column names: `version_log_id, action, project, systime,
   revision, logmsg, commit, base_revision, rev_to, rownum, start_time,
   end_time`.
-* To change the structure of the table, remove the versioning
-  (`pgvsdrop`), change the table and run `pgvsinit` again.
+* Change the structure only with `pgvsalter`, not with a direct
+  `ALTER TABLE`. `pgvsalter` takes any `ALTER TABLE` action (the part
+  after the table name) and adjusts log, views and history: renamed
+  columns keep their history, type changes convert it, added columns are
+  empty in older states, dropped columns are removed from the history.
+  Renaming or moving the table itself is not supported.
 
 ## Changes compared to pgvs 2.1.22
 
@@ -138,3 +143,13 @@ PGHOST=localhost PGUSER=postgres pytest tests
 The tests create temporary databases and the roles `user1`, `user2`,
 `admin1` and `proxy1`. They need a server with PostGIS where these roles
 can log in without password (e.g. `trust` on a local test server).
+
+`tests/test_plugin_qgis.py` drives the QGIS plugin itself (init, load
+dialog, edit, diff, commit, conflict window, log view, checkout, tags,
+rollback, revert, bulk delete, incremental update, drop, install and
+upgrade dialogs). It runs with the Python of a QGIS installation and is
+skipped elsewhere:
+
+```bash
+QT_QPA_PLATFORM=offscreen PGHOST=localhost PGUSER=postgres python3 -m pytest tests
+```

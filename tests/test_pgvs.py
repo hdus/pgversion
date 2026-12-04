@@ -512,3 +512,128 @@ def test_incremental_update(parcels):
     assert commit(parcels, 'user1') == []
     assert parcels.rows('SELECT name, flaeche FROM parzellen ORDER BY name') == \
         [('P1', 10), ('P3', 999), ('P4', 40), ('P5', 50), ('P9', 9)]
+
+
+# ---------------------------------------------------------------------------
+# structure changes (pgvsalter)
+# ---------------------------------------------------------------------------
+def alter(db, ddl, user='admin1', table='public.parzellen'):
+    return db.val('SELECT versions.pgvsalter(%s, %s)', (table, ddl), user=user)
+
+
+def head_equals_table(db):
+    return db.val("""
+        SELECT count(*) FROM (
+            (SELECT * FROM versions.pgvscheckout(NULL::public.parzellen,
+                     (SELECT head_revision FROM versions.version_tables))
+             EXCEPT SELECT * FROM public.parzellen)
+            UNION ALL
+            (SELECT * FROM public.parzellen
+             EXCEPT SELECT * FROM versions.pgvscheckout(NULL::public.parzellen,
+                     (SELECT head_revision FROM versions.version_tables)))) d""") == 0
+
+
+def test_alter_add_column(parcels):
+    make_history(parcels)
+    assert alter(parcels, "ADD COLUMN status text NOT NULL DEFAULT 'aktiv'") is True
+    assert head_equals_table(parcels)
+    # superseded states have no value, the current state has the table's value
+    assert parcels.val(f'SELECT count(*) FROM {LOG} WHERE rev_to IS NOT NULL AND status IS NOT NULL') == 0
+    assert parcels.val(f"SELECT count(*) FROM {LOG} WHERE rev_to IS NULL AND status = 'aktiv'") == 5
+    assert parcels.val('SELECT status FROM parzellen_version WHERE id = 1', user='user1') == 'aktiv'
+    # editing with the new column; default applies to inserts via the view
+    parcels.run("UPDATE parzellen_version SET status = 'alt' WHERE id = 3", user='user1')
+    parcels.run("INSERT INTO parzellen_version (name) VALUES ('mit status')", user='user1')
+    assert commit(parcels, 'user1') == []
+    assert parcels.rows('SELECT name, status FROM parzellen WHERE id IN (3, 7) ORDER BY id') == \
+        [('P3', 'alt'), ('mit status', 'aktiv')]
+    # old revisions can still be checked out
+    assert checkout(parcels, 1) == [(1, 'r1')] + [(i, f'P{i}') for i in range(2, 6)]
+
+
+def test_alter_drop_column(parcels):
+    make_history(parcels)
+    alter(parcels, 'DROP COLUMN flaeche')
+    assert parcels.val("""SELECT count(*) FROM information_schema.columns
+                            WHERE table_schema = 'versions'
+                              AND table_name = 'public_parzellen_version_log'
+                              AND column_name = 'flaeche'""") == 0
+    assert head_equals_table(parcels)
+    parcels.run("UPDATE parzellen_version SET name = 'ohne flaeche' WHERE id = 1", user='user2')
+    assert commit(parcels, 'user2') == []
+
+
+def test_alter_rename_column_keeps_history(parcels):
+    make_history(parcels)
+    alter(parcels, 'RENAME COLUMN name TO bezeichnung')
+    assert parcels.rows(f'SELECT bezeichnung FROM {LOG} WHERE id = 1 ORDER BY revision') == \
+        [('P1',), ('r1',), ('r3',)]
+    assert parcels.val('SELECT bezeichnung FROM parzellen_version WHERE id = 1', user='user1') == 'r3'
+    assert head_equals_table(parcels)
+
+
+def test_alter_rename_primary_key_and_geometry(parcels):
+    alter(parcels, 'RENAME COLUMN id TO fid')
+    alter(parcels, 'RENAME COLUMN geom TO the_geom')
+    assert parcels.rows("""SELECT version_view_pkey, version_view_geometry_column
+                             FROM versions.version_tables""") == [('fid', 'the_geom')]
+    parcels.run("UPDATE parzellen_version SET name = 'x' WHERE fid = 2", user='user1')
+    parcels.run("INSERT INTO parzellen_version (name) VALUES ('neu')", user='user1')
+    assert commit(parcels, 'user1') == []
+    assert parcels.val("SELECT fid FROM parzellen WHERE name = 'neu'") == 6
+
+
+def test_alter_type_with_using(parcels):
+    make_history(parcels)
+    parcels.run("UPDATE parzellen_version SET flaeche = 12.6 WHERE id = 1", user='user1')
+    commit(parcels, 'user1')
+    alter(parcels, 'ALTER COLUMN flaeche TYPE integer USING round(flaeche * 10)')
+    assert parcels.val('SELECT flaeche FROM parzellen WHERE id = 1') == 126
+    assert head_equals_table(parcels)
+    # history is converted with a plain cast
+    assert parcels.val(f'SELECT flaeche FROM {LOG} WHERE id = 1 AND revision = 0') == 10
+    assert parcels.val("""SELECT data_type FROM information_schema.columns
+                            WHERE table_name = 'public_parzellen_version_log'
+                              AND column_name = 'flaeche'""") == 'integer'
+
+
+def test_alter_add_serial_column(parcels):
+    alter(parcels, 'ADD COLUMN lauf serial')
+    parcels.run("INSERT INTO parzellen_version (name) VALUES ('n')", user='user1')
+    assert parcels.val("SELECT lauf FROM parzellen_version WHERE name = 'n'", user='user1') == 6
+    assert commit(parcels, 'user1') == []
+
+
+def test_alter_is_tagged(parcels):
+    alter(parcels, 'ADD COLUMN bemerkung text')
+    assert parcels.val("SELECT tag_text FROM versions.version_tags WHERE tag_text LIKE 'schema%'") == \
+        'schema change: ADD COLUMN bemerkung text'
+
+
+def test_alter_needs_clean_sandboxes(parcels):
+    parcels.run("UPDATE parzellen_version SET name = 'x' WHERE id = 1", user='user2')
+    with pytest.raises(psycopg2.Error, match='uncommitted changes of: user2'):
+        alter(parcels, 'ADD COLUMN x int')
+    assert parcels.val("SELECT to_regclass('public.parzellen_version')") is not None
+
+
+def test_alter_only_owner(parcels):
+    with pytest.raises(errors.InsufficientPrivilege):
+        alter(parcels, 'ADD COLUMN x int', user='user1')
+
+
+def test_alter_failure_changes_nothing(parcels):
+    with pytest.raises(psycopg2.Error):
+        alter(parcels, 'ADD COLUMN name text')          # exists already
+    assert parcels.val("SELECT to_regclass('public.parzellen_version')") is not None
+    assert parcels.val("SELECT to_regclass('public.parzellen_version_time')") is not None
+    parcels.run("UPDATE parzellen_version SET name = 'still works' WHERE id = 1", user='user1')
+    assert commit(parcels, 'user1') == []
+
+
+def test_alter_rejects_table_rename_and_reserved_names(parcels):
+    with pytest.raises(psycopg2.Error, match='not supported'):
+        alter(parcels, 'RENAME TO andere')
+    with pytest.raises(psycopg2.Error, match='reserved'):
+        alter(parcels, 'ADD COLUMN revision int')
+    assert parcels.val("SELECT to_regclass('public.parzellen')") is not None

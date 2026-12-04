@@ -2,10 +2,10 @@
 """
 /***************************************************************************
 Plugin for the Postgres Versioning System
------------------------------------------------------------------------------------------------------------------
+-------------------------------------------------------------------------------
 begin                : 2010-07-31
-copyright          : (C) 2010 by Dr. Horst Duester
-email                : horst.duester@sourcepole.ch
+copyright            : (C) 2010-2026 by Dr. Horst Duester
+email                : horst.duester@kappasys.ch
  ***************************************************************************/
 
 /***************************************************************************
@@ -16,69 +16,49 @@ email                : horst.duester@sourcepole.ch
  *   (at your option) any later version.                                   *
  *                                                                         *
  ***************************************************************************/
- This script initializes the plugin, making it known to QGIS.
 """
-
-from qgis.PyQt.QtCore import *
-from qgis.PyQt.QtGui import *
-from qgis.PyQt.QtWidgets import *
-
 import os
+
 from qgis.PyQt import uic
+from qgis.PyQt.QtCore import QSettings
+from qgis.PyQt.QtWidgets import QDialog, QMessageBox
 
+FORM_CLASS, _ = uic.loadUiType(os.path.join(os.path.dirname(__file__), 'CommitMessage.ui'))
 
-FORM_CLASS, _ = uic.loadUiType(os.path.join(
-    os.path.dirname(__file__), 'CommitMessage.ui'))
+SETTINGS_KEY = '/pgVersion/commit_messages'
 
 
 class CommitMessageDialog(QDialog, FORM_CLASS):
-    """
-    Class documentation goes here.
-    """
+    """Asks for the commit message; offers the recent messages."""
+
     def __init__(self, parent=None):
-        """
-        Constructor
-        """
         QDialog.__init__(self, parent)
         self.setupUi(self)
         self.settings = QSettings()
         self.messages = []
-        self.messages = self.settings.value(
-            "/pgVersion/commit_messages", [], str)
-        self.messages = list(set(self.messages))
+        for message in self.settings.value(SETTINGS_KEY, [], str) or []:
+            if message and message not in self.messages:
+                self.messages.append(message)
         self.cmbMessages.addItems(self.messages)
         self.textEdit.setText('')
 
         self.buttonBox.accepted.connect(self.buttonBox_accepted)
-        self.buttonBox.rejected.connect(self.buttonBox_rejected)
+        self.buttonBox.rejected.connect(self.reject)
         self.cmbMessages.activated.connect(self.cmbMessages_activated)
 
-    def buttonBox_accepted(self):
-        """
-        Slot documentation goes here.
-        """
-        if self.textEdit.toPlainText() not in self.messages:
-            self.messages.insert(0, self.textEdit.toPlainText())
-            self.messages = list(set(self.messages))
-            self.settings.setValue("/pgVersion/commit_messages", self.messages)
-        if not self.textEdit.toPlainText():
-            QMessageBox.critical(None, self.tr("Error"),
-                                 self.tr("Please write a commit message"))
-            return
-        self.done(1)
+    def message(self):
+        return self.textEdit.toPlainText().strip()
 
-    def buttonBox_rejected(self):
-        """
-        Slot documentation goes here.
-        """
-        self.done(0)
-        self.close()
+    def buttonBox_accepted(self):
+        text = self.message()
+        if not text:
+            QMessageBox.critical(None, self.tr('Error'), self.tr('Please write a commit message'))
+            return
+        if text in self.messages:
+            self.messages.remove(text)
+        self.messages.insert(0, text)
+        self.settings.setValue(SETTINGS_KEY, self.messages[:20])
+        self.accept()
 
     def cmbMessages_activated(self):
-        """
-        Slot documentation goes here.
-
-        @param p0 DESCRIPTION
-        @type QString
-        """
         self.textEdit.setText(self.cmbMessages.currentText())

@@ -1256,6 +1256,205 @@ END;
 $$;
 
 -- ---------------------------------------------------------------------
+-- pgvsalter('schema.table', 'ALTER TABLE action')
+--   Changes the structure of a versioned table and keeps the history.
+--   The action is everything that follows "ALTER TABLE <table>", e.g.
+--       ADD COLUMN bemerkung text
+--       DROP COLUMN alt
+--       ALTER COLUMN flaeche TYPE integer USING round(flaeche)
+--       RENAME COLUMN name TO bezeichnung
+--   It runs with the caller's rights (owner of the table) and the
+--   caller's search_path. Nobody may have uncommitted changes.
+--   Log columns are matched by column number, so renames and type
+--   changes are recognised without parsing the statement.
+--   Added columns are NULL in the history; dropped columns are removed
+--   from the log. The current state in the log is taken from the table,
+--   so the HEAD checkout always equals the table.
+-- ---------------------------------------------------------------------
+CREATE FUNCTION versions._pgvsalter_begin(tbl regclass)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    i   versions._tableinfo;
+    who text;
+    snap jsonb;
+BEGIN
+    PERFORM versions._assert_owner(tbl);
+    i := versions._lock(tbl);
+    EXECUTE format('SELECT string_agg(DISTINCT project, '', '') FROM %s WHERE NOT commit', i.log)
+       INTO who;
+    IF who IS NOT NULL THEN
+        RAISE EXCEPTION 'pgvs: % has uncommitted changes of: %. Commit or revert them before changing the structure.',
+            tbl, who;
+    END IF;
+
+    SELECT jsonb_build_object(
+               'relname', c.relname,
+               'nspname', n.nspname,
+               'cols', coalesce(jsonb_agg(jsonb_build_object(
+                           'attnum', a.attnum,
+                           'name',   a.attname,
+                           'type',   format_type(a.atttypid, a.atttypmod))
+                         ORDER BY a.attnum) FILTER (WHERE a.attnum IS NOT NULL), '[]'))
+      INTO snap
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+     WHERE c.oid = tbl
+     GROUP BY c.relname, n.nspname;
+
+    -- views depend on the columns
+    EXECUTE (SELECT format('DROP VIEW IF EXISTS %I.%I, %I.%I',
+                           version_view_schema, version_view_name || '_time',
+                           version_view_schema, version_view_name)
+               FROM versions.version_tables WHERE version_table_id = i.version_table_id);
+    RETURN snap;
+END;
+$$;
+
+CREATE FUNCTION versions._pgvsalter_finish(tbl regclass, snap jsonb, ddl text)
+    RETURNS void
+    LANGUAGE plpgsql
+    SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    i       versions._tableinfo;
+    vid     bigint;
+    ns      name;
+    rn      name;
+    old     record;
+    cur     record;
+    changed name[] := '{}';
+    pk      name;
+    geom    name;
+    setlist text;
+BEGIN
+    SELECT n.nspname, c.relname INTO ns, rn
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.oid = tbl;
+    IF ns <> snap ->> 'nspname' OR rn <> snap ->> 'relname' THEN
+        RAISE EXCEPTION 'pgvs: renaming or moving a versioned table is not supported (pgvsdrop, rename, pgvsinit)';
+    END IF;
+
+    SELECT version_table_id INTO vid FROM versions.version_tables
+     WHERE version_table_schema = ns AND version_table_name = rn;
+
+    IF EXISTS (SELECT 1 FROM pg_attribute
+                WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped
+                  AND attname IN ('version_log_id', 'action', 'project', 'systime', 'revision',
+                                  'logmsg', 'commit', 'base_revision', 'rev_to',
+                                  'rownum', 'start_time', 'end_time')) THEN
+        RAISE EXCEPTION 'pgvs: the new structure uses a column name reserved by pgvs';
+    END IF;
+
+    -- primary key and geometry may have been renamed
+    pk   := versions._pkey(tbl);
+    geom := versions._geom_column(tbl);
+    UPDATE versions.version_tables
+       SET version_view_pkey = pk, version_view_geometry_column = geom
+     WHERE version_table_id = vid;
+    i := versions._info(tbl);
+    IF i.seq IS NULL THEN
+        RAISE EXCEPTION 'pgvs: primary key %.% has no sequence anymore', tbl, pk;
+    END IF;
+
+    -- dropped and renamed / retyped columns
+    FOR old IN SELECT (c ->> 'attnum')::int AS attnum, c ->> 'name' AS name, c ->> 'type' AS type
+                 FROM jsonb_array_elements(snap -> 'cols') c LOOP
+        SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type INTO cur
+          FROM pg_attribute a
+         WHERE a.attrelid = tbl AND a.attnum = old.attnum AND NOT a.attisdropped;
+        IF NOT FOUND THEN
+            EXECUTE format('ALTER TABLE %s DROP COLUMN %I', i.log, old.name);
+            CONTINUE;
+        END IF;
+        IF cur.name <> old.name THEN
+            EXECUTE format('ALTER TABLE %s RENAME COLUMN %I TO %I', i.log, old.name, cur.name);
+        END IF;
+        IF cur.type <> old.type THEN
+            BEGIN
+                EXECUTE format('ALTER TABLE %s ALTER COLUMN %I TYPE %s USING %I::%s',
+                               i.log, cur.name, cur.type, cur.name, cur.type);
+            EXCEPTION WHEN OTHERS THEN
+                -- history values that cannot be cast become NULL
+                EXECUTE format('ALTER TABLE %s ALTER COLUMN %I TYPE %s USING NULL',
+                               i.log, cur.name, cur.type);
+                RAISE NOTICE 'pgvs: history of column % could not be converted to % and was set to NULL',
+                    cur.name, cur.type;
+            END;
+            changed := changed || cur.name;
+        END IF;
+    END LOOP;
+
+    -- added columns (no constraints in the log: history rows stay NULL)
+    FOR cur IN SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type
+                 FROM pg_attribute a
+                WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped
+                  AND a.attnum NOT IN (SELECT (c ->> 'attnum')::int
+                                         FROM jsonb_array_elements(snap -> 'cols') c)
+                ORDER BY a.attnum LOOP
+        EXECUTE format('ALTER TABLE %s ADD COLUMN %I %s', i.log, cur.name, cur.type);
+        changed := changed || cur.name;
+    END LOOP;
+
+    -- current state in the log = table (defaults of new columns,
+    -- USING expressions of type changes)
+    IF cardinality(changed) > 0 THEN
+        SELECT string_agg(format('%I = o.%I', c, c), ', ') INTO setlist FROM unnest(changed) c;
+        EXECUTE format($q$
+            UPDATE %1$s l SET %2$s
+              FROM %3$s o
+             WHERE l.%4$I = o.%4$I AND l.commit AND l.rev_to IS NULL AND l.action <> 'delete' $q$,
+            i.log, setlist, tbl, pk);
+    END IF;
+
+    PERFORM versions._create_log_indexes(tbl);
+    PERFORM versions._build_views(tbl);
+
+    INSERT INTO versions.version_tags (version_table_id, revision, tag_text)
+    VALUES (vid, i.head, left('schema change: ' || ddl, 200))
+    ON CONFLICT DO NOTHING;
+END;
+$$;
+
+-- No SET search_path: the statement is the caller's and is resolved with
+-- the caller's path. Every other name is schema qualified.
+CREATE FUNCTION versions.pgvsalter(intable varchar, ddl text)
+    RETURNS boolean
+    LANGUAGE plpgsql
+    SECURITY INVOKER
+AS $$
+DECLARE
+    tbl  regclass := versions._parse_table(intable);
+    snap jsonb;
+    seq  regclass;
+BEGIN
+    IF ddl IS NULL OR pg_catalog.btrim(ddl) = '' THEN
+        RAISE EXCEPTION 'pgvs: no ALTER TABLE action given';
+    END IF;
+    snap := versions._pgvsalter_begin(tbl);
+
+    EXECUTE pg_catalog.format('ALTER TABLE %s %s', tbl, ddl);
+
+    -- new serial / identity columns: hand their sequences to "versions"
+    FOR seq IN SELECT DISTINCT versions._pkey_sequence(tbl, a.attname)
+                 FROM pg_catalog.pg_attribute a
+                WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped LOOP
+        IF seq IS NOT NULL THEN
+            EXECUTE pg_catalog.format('GRANT USAGE, SELECT, UPDATE ON SEQUENCE %s TO versions', seq);
+        END IF;
+    END LOOP;
+
+    PERFORM versions._pgvsalter_finish(tbl, snap, ddl);
+    RETURN true;
+END;
+$$;
+
+-- ---------------------------------------------------------------------
 -- compatibility helpers used by older clients
 -- ---------------------------------------------------------------------
 CREATE FUNCTION versions._primarykey(intable varchar, OUT pkey_column varchar, OUT success boolean)
