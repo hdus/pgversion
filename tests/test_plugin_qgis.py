@@ -673,3 +673,13 @@ def test_german_user_interface(german_plugin, db, boxes):
     german_plugin.doInit()
     question = [b for b in boxes if b[1] == 'Primärschlüssel'][0][2]
     assert 'hat keine Sequenz' in question and '"public"."gebaeude"."fid"' in question
+
+
+@pytest.mark.parametrize('lang, title', [('de', 'PostGIS-Versionierung'), ('en', 'PostGIS versioning'),
+                                         ('fr', 'Versionnement PostGIS'), ('es', 'Versionado de PostGIS'),
+                                         ('it', 'PostGIS versioning')])
+def test_help_language(plugin, lang, title):
+    plugin.locale = lang
+    plugin.doHelp()
+    assert title in plugin.helpDialog.textBrowser.toPlainText()
+    plugin.helpDialog.close()

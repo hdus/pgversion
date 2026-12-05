@@ -48,7 +48,7 @@ SELECT versions.pgvsalter('public.buildings', 'ADD COLUMN status text');
 
 ## Documentation
 
-* User manual (German / English): `docs/help/`, also shown by the plugin's help button
+* User manual (German, English, French, Spanish): `docs/help/`, also shown by the plugin's help button
 * Database part, rights model and functions: [`sql/README.md`](sql/README.md)
 
 ## Development

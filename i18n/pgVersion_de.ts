@@ -10,7 +10,7 @@
     <message>
         <location filename="../forms/CommitMessage.ui" line="33" />
         <source>Recent commit messages:</source>
-        <translation>Aktuelle Commit-Meldungen:</translation>
+        <translation>Letzte Commit-Nachrichten:</translation>
     </message>
 </context>
 <context>
@@ -446,12 +446,12 @@
     <message>
         <location filename="../forms/incrementalLayerUpdate.ui" line="14" />
         <source>Incremental Layer Import</source>
-        <translation>Inkrementeller Layer-Import</translation>
+        <translation>Inkrementeller Import in eine Ebene</translation>
     </message>
     <message>
         <location filename="../forms/incrementalLayerUpdate.ui" line="46" />
         <source>Import Layer:</source>
-        <translation>Importieren Sie die Ebene:</translation>
+        <translation>Import-Ebene:</translation>
     </message>
 </context>
 <context>
@@ -522,7 +522,7 @@
     <message>
         <location filename="../forms/LogView.ui" line="17" />
         <source>PG-Version LogView</source>
-        <translation>PG-Version LogView</translation>
+        <translation>PG-Version – Logs</translation>
     </message>
     <message>
         <location filename="../forms/LogView.ui" line="24" />
@@ -532,12 +532,12 @@
     <message>
         <location filename="../forms/LogView.ui" line="33" />
         <source>Revision</source>
-        <translation>Überarbeitung</translation>
+        <translation>Revision</translation>
     </message>
     <message>
         <location filename="../forms/LogView.ui" line="38" />
         <source>Date</source>
-        <translation>Daten</translation>
+        <translation>Datum</translation>
     </message>
     <message>
         <location filename="../forms/LogView.ui" line="43" />
@@ -547,7 +547,7 @@
     <message>
         <location filename="../forms/LogView.ui" line="48" />
         <source>Log-Message</source>
-        <translation>Protokollmeldung</translation>
+        <translation>Commit-Nachricht</translation>
     </message>
     <message>
         <location filename="../forms/LogView.ui" line="56" />
@@ -577,7 +577,7 @@
     <message>
         <location filename="../forms/LogView.py" line="111" />
         <source>Set Tag for Revision </source>
-        <translation>Set Tag für Revision </translation>
+        <translation>Tag setzen für Revision </translation>
     </message>
     <message>
         <location filename="../forms/LogView.py" line="135" />
@@ -690,12 +690,12 @@
     <message>
         <location filename="../pgVersion.py" line="285" />
         <source>Do you want to create the version environment for the table {0}?</source>
-        <translation>Möchten Sie die Versionsumgebung für die Tabelle {0} erstellen?</translation>
+        <translation>Möchten Sie die Tabelle {0} unter Versionierung stellen?</translation>
     </message>
     <message>
         <location filename="../pgVersion.py" line="296" />
         <source>Init Error</source>
-        <translation>Anfangsfehler</translation>
+        <translation>Fehler bei der Initialisierung</translation>
     </message>
     <message>
         <location filename="../pgVersion.py" line="572" />
@@ -715,7 +715,7 @@
     <message>
         <location filename="../pgVersion.py" line="366" />
         <source>Rollback to revision {0} was successful!</source>
-        <translation>Die Rückstellung auf Revision {0} war erfolgreich!</translation>
+        <translation>Das Zurücksetzen auf Revision {0} war erfolgreich!</translation>
     </message>
     <message>
         <location filename="../pgVersion.py" line="216" />
@@ -725,12 +725,12 @@
     <message>
         <location filename="../pgVersion.py" line="410" />
         <source>Commit of your changes was successful</source>
-        <translation>Das Speichern Ihrer Änderungen war erfolgreich.</translation>
+        <translation>Ihre Änderungen wurden erfolgreich übergeben.</translation>
     </message>
     <message>
         <location filename="../pgVersion.py" line="422" />
         <source>Are you sure to checkout the layer to revision {0}?</source>
-        <translation>Sind Sie sicher, dass Sie die Ebene auf Revision {0} überprüfen möchten?</translation>
+        <translation>Möchten Sie die Revision {0} der Ebene wirklich auschecken?</translation>
     </message>
     <message>
         <location filename="../pgVersion.py" line="455" />
@@ -750,7 +750,7 @@
     <message>
         <location filename="../pgVersion.py" line="530" />
         <source>Diff to HEAD revision was successful!</source>
-        <translation>Diff zur HEAD-Revision war erfolgreich!</translation>
+        <translation>Die Unterschiede zur HEAD-Revision wurden ermittelt.</translation>
     </message>
     <message>
         <location filename="../pgVersion.py" line="539" />
@@ -1104,7 +1104,7 @@ Wenn Sie die nötigen Rechte haben, können Sie die Datenbank direkt mit dem Kno
     <message>
         <location filename="../forms/pgLoadVersion.ui" line="26" />
         <source>select versioned layer for loading into canvas:</source>
-        <translation>Versionierte Ebene zum Laden in die Leinwand auswählen:</translation>
+        <translation>Versionierte Ebene zum Laden in die Karte auswählen:</translation>
     </message>
     <message>
         <location filename="../forms/pgLoadVersion.ui" line="36" />

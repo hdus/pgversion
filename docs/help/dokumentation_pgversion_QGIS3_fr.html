@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aide PgVersion – pgvs 3</title>
+</head>
+<body>
+<div class="header" id="header">
+<h1>Versionnement PostGIS avec PgVersion et pgvs 3</h1>
+<h3>Dr. Horst Duester, horst.duester@kappasys.ch</h3>
+</div>
+
+<div class="toc">
+<ol>
+<li><a href="#overview">Vue d'ensemble</a></li>
+<li><a href="#admin">Administration</a>
+  <ul>
+  <li><a href="#requirements">2.1 Prérequis</a></li>
+  <li><a href="#database">2.2 Préparer la base de données</a></li>
+  <li><a href="#installation">2.3 Installer pgvs</a></li>
+  <li><a href="#upgrade">2.4 Mise à niveau depuis pgvs 2.x</a></li>
+  <li><a href="#rights">2.5 Rôles et droits</a></li>
+  <li><a href="#tables">2.6 Exigences pour les tables versionnées</a></li>
+  <li><a href="#web">2.7 Applications web avec un compte de connexion partagé</a></li>
+  </ul></li>
+<li><a href="#functions">Fonctions de la base de données</a></li>
+<li><a href="#plugin">Travailler avec l'extension dans QGIS</a>
+  <ul>
+  <li><a href="#init">4.1 Versionner une couche</a></li>
+  <li><a href="#load">4.2 Charger une couche versionnée</a></li>
+  <li><a href="#commit">4.3 Modifier et valider</a></li>
+  <li><a href="#conflicts">4.4 Résoudre les conflits</a></li>
+  <li><a href="#revert">4.5 Revenir à la révision HEAD</a></li>
+  <li><a href="#diff">4.6 Afficher les différences</a></li>
+  <li><a href="#log">4.7 Journal, extraction, tags et retour arrière</a></li>
+  <li><a href="#incremental">4.8 Mise à jour incrémentale</a></li>
+  <li><a href="#delete">4.9 Supprimer directement dans la base</a></li>
+  <li><a href="#alter">4.10 Modifier la structure de la table</a></li>
+  <li><a href="#drop">4.11 Supprimer le versionnement</a></li>
+  <li><a href="#time">4.12 Affichage temporel</a></li>
+  </ul></li>
+<li><a href="#tips">Conseils pratiques</a></li>
+</ol>
+</div>
+
+<!-- ================================================================== -->
+<h2 id="overview">1. Vue d'ensemble</h2>
+
+<p>PgVersion versionne des tables PostGIS à la manière d'un système de gestion de
+versions (p. ex. Subversion) pour des fichiers. La partie base de données s'appelle
+<b>pgvs</b> et se trouve dans le schéma <code>versions</code> ; l'extension QGIS
+PgVersion en est l'interface. pgvs s'utilise aussi sans QGIS, directement en SQL.</p>
+
+<p>Le principe :</p>
+<ul>
+<li>Pour chaque table versionnée <code>&lt;table&gt;</code>, pgvs crée une vue
+<code>&lt;table&gt;_version</code>. Seule cette vue est modifiée.</li>
+<li>Chaque éditeur voit dans la vue l'état courant (<b>HEAD</b>) avec ses propres
+modifications non validées. Les modifications des autres deviennent visibles
+dès qu'elles sont validées.</li>
+<li>Un <b>commit</b> (validation) écrit vos modifications dans la table et crée une
+nouvelle <b>révision</b>. Tous les états de toutes les révisions sont conservés :
+les anciennes révisions peuvent être affichées, comparées et rétablies.</li>
+<li>Si quelqu'un d'autre a validé un objet après que vous avez commencé à le
+modifier, il y a <b>conflit</b>. Rien n'est validé tant que vous n'avez pas
+décidé quelle version s'applique.</li>
+</ul>
+
+<!-- ================================================================== -->
+<h2 id="admin">2. Administration</h2>
+
+<h3 id="requirements">2.1 Prérequis</h3>
+<ul>
+<li>PostgreSQL 15 ou plus récent avec PostGIS 3 (les tables sans géométrie peuvent aussi être versionnées).</li>
+<li>QGIS 3.40 à 4.x avec le module Python <code>psycopg2</code> (inclus dans les installations QGIS habituelles).</li>
+<li>La base peut utiliser n'importe quel encodage (p. ex. UTF8 ou LATIN1).</li>
+</ul>
+
+<h3 id="database">2.2 Préparer la base de données</h3>
+<p>Dans cet exemple, la base s'appelle <code>historisierung</code>. Créez-la et
+ajoutez PostGIS, p. ex. avec pgAdmin ou en ligne de commande :</p>
+<pre>createdb -U postgres -h &lt;serveur&gt; historisierung
+psql -U postgres -h &lt;serveur&gt; -d historisierung -c "CREATE EXTENSION postgis"</pre>
+<p><img src="image_en/CreateDatabase_en.png"><br>
+<i>Figure 1 : Créer une nouvelle base de données dans pgAdmin.</i></p>
+<p><img src="image_en/InstallPostGISExtension_en.png"><br>
+<i>Figure 2 : Installer l'extension PostGIS.</i></p>
+<p>Les éditeurs ont besoin de rôles de connexion, p. ex. :</p>
+<pre>createuser -U postgres -h &lt;serveur&gt; -P user1
+createuser -U postgres -h &lt;serveur&gt; -P user2</pre>
+<p>L'accès réseau et l'authentification se configurent comme d'habitude dans
+<code>postgresql.conf</code> (<code>listen_addresses</code>) et
+<code>pg_hba.conf</code>, voir la
+<a href="https://www.postgresql.org/docs/current/auth-pg-hba-conf.html">documentation PostgreSQL</a>.</p>
+
+<h3 id="installation">2.3 Installer pgvs</h3>
+<p>Toute la partie base de données tient dans un script,
+<code>sql/pgvs_install.sql</code>, dans le répertoire de l'extension :</p>
+<pre>Linux :   ~/.local/share/QGIS/QGIS3/profiles/default/python/plugins/pgversion/sql/
+Windows : %APPDATA%\QGIS\QGIS3\profiles\default\python\plugins\pgversion\sql\</pre>
+<p>Le même script installe pgvs, met à niveau les installations plus anciennes et
+peut être relancé à tout moment. Il s'exécute dans une seule transaction : tout
+est appliqué ou rien. Il doit être exécuté par un superutilisateur (ou un rôle qui
+peut créer des rôles et qui est membre de <code>versions</code>).</p>
+
+<p><b>En ligne de commande :</b></p>
+<pre>psql -U postgres -h &lt;serveur&gt; -d historisierung -f pgvs_install.sql</pre>
+
+<p><b>Avec l'extension :</b> sélectionnez dans QGIS une couche PostGIS de la base et
+lancez une action PgVersion quelconque, p. ex. « Préparer la couche pour le
+versionnement ». Si pgvs n'est pas encore installé, l'extension propose
+l'installation. Cliquez sur « Installer pgvs ». La connexion doit utiliser un rôle
+disposant des droits suffisants (voir ci-dessus).</p>
+<p><img src="image_en/Install_pgvs_en.png"><br>
+<i>Figure 3 : pgvs n'est pas installé.</i></p>
+<p><img src="image_en/Install_pgvs_success_en.png"><br>
+<i>Figure 4 : L'installation a réussi.</i></p>
+
+<p>L'installation crée le schéma <code>versions</code>, les fonctions et les rôles
+<code>versions</code>, <code>pgvs_editor</code> et <code>pgvs_proxy</code> (voir
+<a href="#rights">2.5</a>). Ne modifiez rien à la main dans le schéma
+<code>versions</code> ; cela est réservé aux fonctions pgvs.</p>
+
+<h3 id="upgrade">2.4 Mise à niveau depuis pgvs 2.x</h3>
+<p>Lorsque l'extension rencontre une base avec pgvs 2.x, elle propose la mise à
+niveau à chaque action (« Mettre pgvs à niveau vers la révision 3.0.0 »). Vous
+pouvez aussi exécuter <code>pgvs_install.sql</code> en ligne de commande. La mise à
+niveau reprend toutes les tables versionnées avec leur historique complet ; les
+modifications non validées des éditeurs sont également conservées.</p>
+<p>Si un éditeur sans les droits nécessaires lance la mise à niveau, l'extension
+affiche l'erreur de la base et ne change rien. La mise à niveau devrait donc être
+faite par l'administrateur de la base.</p>
+<p>Après la mise à niveau, le nouveau modèle de droits s'applique. Les membres
+existants du rôle <code>versions</code> peuvent continuer à travailler comme avant.
+Les nouveaux éditeurs ne devraient recevoir que <code>pgvs_editor</code>.</p>
+
+<h3 id="rights">2.5 Rôles et droits</h3>
+<table border="1" cellpadding="4" cellspacing="0">
+<tr><th>Rôle</th><th>Usage</th></tr>
+<tr><td><code>versions</code></td><td>Propriétaire de tous les objets pgvs (fonctions, tables
+de journal, vues). Personne n'a besoin d'en être membre pour le travail quotidien.</td></tr>
+<tr><td><code>pgvs_editor</code></td><td>Éditeurs : peuvent lire et modifier les vues
+<code>_version</code>, lire l'historique et appeler les fonctions pgvs.</td></tr>
+<tr><td><code>pgvs_proxy</code></td><td>Comptes qui modifient au nom d'autres personnes
+(applications web avec un compte partagé, voir <a href="#web">2.7</a>).</td></tr>
+</table>
+<p>Configuration typique :</p>
+<pre>-- une fois par schéma contenant des tables versionnées
+GRANT USAGE, CREATE ON SCHEMA public TO versions;
+
+-- par éditeur
+GRANT pgvs_editor TO user1, user2;</pre>
+<p>Les éditeurs n'ont <b>aucun</b> droit sur la table d'origine ni sur les tables
+de journal. Toute modification passe par la vue <code>_version</code> et
+<code>pgvscommit</code>. C'est la base de données qui l'impose, pas seulement
+l'extension.</p>
+<p><code>pgvsinit</code>, <code>pgvsalter</code> et <code>pgvsdrop</code> ne peuvent
+être exécutés que par le propriétaire de la table (ou un membre de
+<code>versions</code>). <code>pgvsinit</code> transfère la table et ses séquences
+au rôle <code>versions</code>. S'il manque à <code>versions</code> le droit CREATE
+dans le schéma de la table, <code>pgvsinit</code> indique l'instruction GRANT
+nécessaire.</p>
+<p>Les éditeurs n'ont besoin d'aucun droit supplémentaire pour la
+<a href="#incremental">mise à jour incrémentale</a>.</p>
+
+<h3 id="tables">2.6 Exigences pour les tables versionnées</h3>
+<ul>
+<li>Une clé primaire sur <b>une colonne entière</b> (smallint, integer, bigint)
+alimentée par une séquence : <code>serial</code>, <code>bigserial</code>, identity
+(<code>GENERATED … AS IDENTITY</code>) ou <code>DEFAULT nextval(…)</code>.</li>
+<li>Aucun des noms de colonnes suivants, que pgvs utilise lui-même :
+<code>version_log_id, action, project, systime, revision, logmsg, commit,
+base_revision, rev_to, rownum, start_time, end_time</code>.</li>
+<li>Uniquement des tables, pas de vues.</li>
+</ul>
+<p>Les données importées (p. ex. depuis un GeoPackage ou des shapefiles) ont
+souvent une clé primaire sans séquence, voire pas de clé du tout. L'extension le
+détecte lors du versionnement, en indique la raison et propose d'exécuter
+directement le SQL correspondant (voir <a href="#init">4.1</a>). À la main, cela
+donne :</p>
+<pre>-- clé primaire sans séquence (p. ex. « fid » importé)
+ALTER TABLE public.batiments ALTER COLUMN fid ADD GENERATED BY DEFAULT AS IDENTITY;
+SELECT setval(pg_get_serial_sequence('public.batiments', 'fid'), max(fid)) FROM public.batiments;
+
+-- aucune clé primaire
+ALTER TABLE public.batiments ADD COLUMN pgvs_id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY;</pre>
+
+<h3 id="web">2.7 Applications web avec un compte de connexion partagé</h3>
+<p>pgvs identifie l'éditeur par son compte de connexion (<code>session_user</code>).
+Les applications web (p. ex. QGIS Server, QWC2 ou OGIPP) se connectent souvent avec
+un seul compte pour tous les utilisateurs. Pour que pgvs distingue tout de même les
+éditeurs, ce compte devient membre de <code>pgvs_proxy</code> et indique
+l'utilisateur réel par session ou par transaction :</p>
+<pre>GRANT pgvs_proxy TO webapp;
+
+-- dans l'application web, à chaque requête
+SET LOCAL pgvs.editor = 'anna';</pre>
+<p>Pour tous les autres rôles, <code>pgvs.editor</code> est ignoré. L'identité
+effective est renvoyée par <code>SELECT versions.pgvs_user();</code>.</p>
+
+<!-- ================================================================== -->
+<h2 id="functions">3. Fonctions de la base de données</h2>
+<p>Toutes les fonctions se trouvent dans le schéma <code>versions</code>. Les tables
+s'indiquent sous la forme <code>'schema.table'</code> ; les noms avec des caractères
+spéciaux ou des majuscules entre guillemets doubles :
+<code>'"Mon Schema"."Ma Table"'</code>.</p>
+
+<table border="1" cellpadding="4" cellspacing="0">
+<tr><th>Fonction</th><th>Effet</th></tr>
+<tr><td><code>pgvsinit('s.t')</code></td><td>Met une table sous versionnement. La révision 0
+est le contenu actuel.</td></tr>
+<tr><td><code>pgvscommit('s.t', 'message')</code></td><td>Valide vos modifications comme
+nouvelle révision. En cas de conflits, les renvoie et ne valide rien.</td></tr>
+<tr><td><code>pgvscheck('s.t')</code></td><td>Liste les conflits de vos modifications.</td></tr>
+<tr><td><code>pgvsmerge('s.t', cle, 'utilisateur')</code></td><td>Résout un conflit :
+<i>utilisateur</i> = vous-même → votre version l'emporte ; un autre utilisateur →
+votre modification de cet objet est abandonnée.</td></tr>
+<tr><td><code>pgvsrevert('s.t')</code></td><td>Abandonne vos modifications non validées et
+renvoie la révision HEAD.</td></tr>
+<tr><td><code>pgvslogview('s.t')</code></td><td>Liste des commits (révision, heure, message,
+utilisateur).</td></tr>
+<tr><td><code>pgvscheckout(NULL::s.t, rev)</code></td><td>Contenu de la table à la révision
+<i>rev</i>. Option : une condition en troisième argument, p. ex.
+<code>'v.id &lt; 100'</code>.</td></tr>
+<tr><td><code>pgvsrollback('s.t', rev)</code></td><td>Fait de l'état de la révision <i>rev</i>
+le nouveau HEAD, sous forme d'une nouvelle révision. L'historique est entièrement
+conservé.</td></tr>
+<tr><td><code>pgvsalter('s.t', 'action')</code></td><td>Modifie la structure de la table et
+conserve l'historique (voir <a href="#alter">4.10</a>).</td></tr>
+<tr><td><code>pgvsincrementalupdate('nouvelle', 's.t')</code></td><td>Reprend les différences
+d'une autre table comme vos modifications non validées (voir
+<a href="#incremental">4.8</a>).</td></tr>
+<tr><td><code>pgvsdrop('s.t')</code></td><td>Supprime le versionnement. La table reste.
+Refusé tant que quelqu'un a des modifications non validées.</td></tr>
+<tr><td><code>pgvsrevision()</code></td><td>Révision de pgvs installée.</td></tr>
+<tr><td><code>pgvs_user()</code></td><td>Identité sous laquelle vos modifications sont enregistrées.</td></tr>
+</table>
+
+<p>Exemples :</p>
+<pre>SELECT versions.pgvsinit('public.batiments');
+UPDATE public.batiments_version SET type = 'habitation' WHERE id = 42;
+SELECT * FROM versions.pgvscommit('public.batiments', 'type de bâtiment corrigé');
+SELECT * FROM versions.pgvslogview('public.batiments');
+SELECT * FROM versions.pgvscheckout(NULL::public.batiments, 3);</pre>
+
+<p>Pour chaque table versionnée <code>s.t</code>, pgvs crée :</p>
+<ul>
+<li><code>s.t_version</code> – la vue de travail (HEAD plus vos propres
+modifications). Les valeurs par défaut des colonnes de la table s'y appliquent
+aussi ; les nouveaux objets reçoivent leur clé automatiquement.</li>
+<li><code>s.t_version_time</code> – tous les états validés avec
+<code>start_time</code> et <code>end_time</code> (voir <a href="#time">4.12</a>).</li>
+<li><code>versions.s_t_version_log</code> – la table de journal avec l'historique et
+les modifications en cours.</li>
+</ul>
+
+<!-- ================================================================== -->
+<h2 id="plugin">4. Travailler avec l'extension dans QGIS</h2>
+<p>Une fois l'extension activée, ses outils sont disponibles dans la barre d'outils
+et dans le menu « Base de données » → « PG Version ».</p>
+<p><img src="image_en/PgVersion_Toolbar_en.png"><br>
+<i>Figure 5 : Barre d'outils PG Version.</i></p>
+<p><img src="image_en/PgVersion_Integration_en.png"><br>
+<i>Figure 6 : PG Version dans le menu « Base de données ».</i></p>
+<p>L'extension prend en charge toutes les connexions PostgreSQL de QGIS, y compris
+les connexions via un <code>pg_service</code> et via une configuration
+d'authentification QGIS. S'il manque des identifiants, elle les demande comme QGIS.</p>
+
+<h3 id="init">4.1 Versionner une couche <img src="image_en/Layer_versioned_System_Icon_en.png"></h3>
+<p>Chargez la couche de la table dans QGIS, sélectionnez-la et cliquez sur
+« Préparer la couche pour le versionnement ». Après confirmation, le versionnement
+est mis en place et la couche est retirée du projet. Chargez ensuite la couche
+versionnée (voir <a href="#load">4.2</a>).</p>
+<p><img src="image_en/Version_Environment_en.png"><br>
+<i>Figure 7 : Mise en place du versionnement.</i></p>
+<p><img src="image_en/Initialisation_success_en.png"><br>
+<i>Figure 8 : L'initialisation a réussi.</i></p>
+<p>Si la table ne remplit pas les <a href="#tables">exigences</a>, l'extension en
+indique la raison. Si la clé primaire manque ou n'a pas de séquence, elle affiche
+le SQL correspondant et demande s'il faut l'exécuter immédiatement. Avec « Oui », le
+SQL est exécuté et le versionnement mis en place directement. Il faut pour cela les
+droits du propriétaire de la table.</p>
+<p>Nous recommandons de laisser le versionnement des tables à l'administrateur de la
+base.</p>
+
+<h3 id="load">4.2 Charger une couche versionnée <img src="image_en/Loading_versioned_Layer_Icon_en.png"></h3>
+<p>Dans le dialogue « Charger une couche versionnée », choisissez votre connexion à la
+base. Vous voyez l'utilisateur connecté et les tables versionnées. Sélectionnez-en
+une ou plusieurs et confirmez avec OK. La vue <code>_version</code> est chargée. Les
+identifiants d'une configuration d'authentification restent dans le projet sous
+forme de référence, pas de mot de passe.</p>
+<p><img src="image_en/Versioned_system_en.png"><br>
+<i>Figure 9 : Choisir une couche versionnée.</i></p>
+<p>Une couche versionnée peut aussi être chargée directement via « Ajouter des
+couches PostGIS » : choisissez-y la vue <code>&lt;table&gt;_version</code>.</p>
+
+<h3 id="commit">4.3 Modifier et valider <img src="image_en/Commit_Changes_Icon_en.png"></h3>
+<p>Modifiez la couche comme toute autre couche et enregistrez les modifications. Le
+nom de la couche reçoit le suffixe <b>(modified)</b> : vos modifications sont
+enregistrées, mais visibles par vous seul.</p>
+<p>Cliquez sur « Valider les modifications ». S'il n'y a pas de conflit, un dialogue
+demande un message de commit ; les messages récents sont proposés. Après OK, vos
+modifications sont visibles par tous sous forme d'une nouvelle révision et le
+suffixe (modified) disparaît.</p>
+<p><img src="image_en/Description_of_modification_en.png"><br>
+<i>Figure 10 : Message de commit.</i></p>
+
+<h3 id="conflicts">4.4 Résoudre les conflits</h3>
+<p>Si un autre éditeur a validé un objet après que vous avez commencé à le modifier,
+la fenêtre des conflits s'ouvre à la place du dialogue de commit.</p>
+<p><img src="image_fr/conflict_window_fr.png"><br>
+<i>Figure 11 : La fenêtre des conflits.</i></p>
+<ul>
+<li><b>À gauche</b> se trouvent les objets en conflit avec leur statut (ouvert, ma
+version, l'autre version) et une brève description de ce qui a changé. En haut à
+droite, vous voyez combien de conflits sont déjà décidés.</li>
+<li><b>La carte</b> montre l'objet sélectionné en trois versions : l'état de départ
+de votre modification (gris, en tirets), votre version (orange) et la version
+validée de l'autre éditeur (bleu). La carte zoome sur l'objet ; « Zoomer sur
+l'objet » le ramène après un déplacement.</li>
+<li><b>La comparaison</b> place les attributs des trois versions côte à côte. Les
+valeurs modifiées par rapport à l'état de départ sont en couleur ; un signe
+d'avertissement marque les attributs modifiés des deux côtés. « Attributs modifiés
+seulement » masque les autres.</li>
+</ul>
+<p>Décidez pour chaque objet avec « Garder ma version » ou « Prendre la version de … ».
+Les deux boutons en bas à gauche décident d'un coup tous les objets encore ouverts.
+Une décision peut être changée jusqu'à la fin.</p>
+<p><img src="image_fr/conflict_window_deleted_fr.png"><br>
+<i>Figure 12 : Un objet supprimé par l'autre éditeur.</i></p>
+<p>Si l'autre éditeur a supprimé l'objet, les boutons s'intitulent « Garder ma
+version (l'objet est conservé) » et « Prendre la suppression par … ».</p>
+<p>Rien n'est modifié avant « Appliquer et valider … » : toutes les décisions sont
+appliquées dans une seule transaction, puis le dialogue de commit s'affiche. Vos
+autres modifications sont validées avec elles. « Annuler » ne change rien : vos
+modifications restent enregistrées mais ne sont pas validées. Si quelqu'un a validé
+entre-temps d'autres objets, la fenêtre affiche ces nouveaux conflits.</p>
+
+<h3 id="revert">4.5 Revenir à la révision HEAD <img src="image_en/Head_Revision_Resetting_Icon_en.png"></h3>
+<p>« Revenir à la révision HEAD » abandonne toutes vos modifications enregistrées
+mais non validées de la couche sélectionnée. Les modifications des autres éditeurs
+ne sont pas concernées.</p>
+
+<h3 id="diff">4.6 Afficher les différences <img src="image_en/Show_Changes_Icon_en.png"></h3>
+<p>« Afficher les différences » crée une couche temporaire avec vos modifications
+non validées par rapport à HEAD. La colonne <code>action</code> distingue le nouvel
+état (<code>insert</code>) de l'ancien (<code>delete</code>) ; les deux sont
+dessinés dans des couleurs différentes. La couche peut être retirée à tout moment.</p>
+<p><img src="image_en/Differents_in_Database_HEAD_en.png"><br>
+<i>Figure 13 : Vos modifications par rapport à HEAD.</i></p>
+
+<h3 id="log">4.7 Journal, extraction, tags et retour arrière <img src="image_en/Show_Logs_Icon_en.png"></h3>
+<p>« Afficher le journal » ouvre le dialogue avec tous les commits de la couche. Vous
+pouvez y :</p>
+<ul>
+<li><b>extraire une révision :</b> sélectionnez une révision, « Extraire la révision
+sélectionnée ». L'état est chargé comme couche supplémentaire en lecture seule.</li>
+<li><b>poser un tag :</b> clic droit sur une révision. Chaque révision peut recevoir
+un tag. Les tags peuvent être extraits directement depuis la liste. Les
+modifications de structure faites avec <code>pgvsalter</code> apparaissent aussi
+comme tags.</li>
+<li><b>revenir en arrière :</b> sélectionnez une révision, « Revenir à la révision
+sélectionnée ». L'état de cette révision devient le HEAD sous forme d'une nouvelle
+révision ; les révisions intermédiaires sont conservées. Vos propres modifications
+doivent d'abord être validées ou abandonnées.</li>
+<li><b>afficher les différences</b> comme en <a href="#diff">4.6</a>.</li>
+</ul>
+<p><img src="image_en/Show_Revision_Logs_en.png"><br>
+<i>Figure 14 : Dialogue du journal.</i></p>
+<p><img src="image_en/Set_Tags_en.png"><br>
+<i>Figure 15 : Poser un tag.</i></p>
+
+<h3 id="incremental">4.8 Mise à jour incrémentale</h3>
+<p>Amène une couche versionnée à l'état d'une autre couche, p. ex. une nouvelle
+livraison sous forme de GeoPackage ou de shapefile. Seules les différences sont
+reprises : les objets disparus ou modifiés sont archivés, les objets modifiés et
+nouveaux sont insérés. Les objets inchangés ne sont pas touchés.</p>
+<ol>
+<li>Sélectionnez la couche versionnée et cliquez sur « Mise à jour incrémentale de la couche ».</li>
+<li>Choisissez la couche avec le nouvel état et cliquez sur « Appliquer ».</li>
+<li>Vérifiez le résultat (p. ex. avec « Afficher les différences ») et validez-le
+comme d'habitude avec « Valider les modifications ».</li>
+</ol>
+<p>La nouvelle couche doit contenir toutes les colonnes attributaires de la couche
+versionnée (sauf la clé primaire) ; les colonnes manquantes sont signalées avant
+l'import. Si elle utilise un autre système de coordonnées, elle est transformée.
+Les couches d'une autre source sont d'abord copiées dans une table temporaire de la
+base.</p>
+<p>Une barre de progression montre l'import puis la comparaison dans la base. QGIS
+reste utilisable pendant ce temps. « Fermer » annule le traitement à chaque étape
+sans rien modifier.</p>
+
+<h3 id="delete">4.9 Supprimer directement dans la base <img src="image_en/Delete_selected_objects_in_DB_Icon_en.png"></h3>
+<p>Supprime directement dans la base les objets sélectionnés d'une couche versionnée
+en mode édition. Avec beaucoup d'objets, c'est bien plus rapide que l'outil QGIS
+« Supprimer la sélection ». Comme toute autre modification, la suppression n'est
+d'abord visible que par vous et est validée avec le prochain commit.</p>
+<p><img src="image_en/Delete_in_DB_en.png"><br>
+<i>Figure 16 : Supprimer directement dans la base.</i></p>
+
+<h3 id="alter">4.10 Modifier la structure de la table</h3>
+<p>La structure d'une table versionnée se modifie avec <code>pgvsalter</code>, pas
+avec un <code>ALTER TABLE</code> direct. Le deuxième argument est tout ce qui suit
+le nom de la table dans <code>ALTER TABLE</code> :</p>
+<pre>SELECT versions.pgvsalter('public.batiments', 'ADD COLUMN statut text DEFAULT ''actif''');
+SELECT versions.pgvsalter('public.batiments', 'RENAME COLUMN type TO type_batiment');
+SELECT versions.pgvsalter('public.batiments', 'ALTER COLUMN etages TYPE integer');
+SELECT versions.pgvsalter('public.batiments', 'DROP COLUMN remarque');</pre>
+<ul>
+<li>Les colonnes renommées gardent leur historique, les changements de type
+convertissent l'historique.</li>
+<li>Les nouvelles colonnes sont vides dans les états antérieurs ; l'état courant
+reprend les valeurs de la table.</li>
+<li>Les colonnes supprimées disparaissent aussi de l'historique.</li>
+<li>Chaque modification de structure est notée comme tag dans le journal.</li>
+</ul>
+<p>Conditions : seul le propriétaire de la table peut l'exécuter, et personne ne
+doit avoir de modifications non validées. Renommer ou déplacer la table elle-même
+n'est pas possible. En cas d'erreur, rien n'est modifié.</p>
+
+<h3 id="drop">4.11 Supprimer le versionnement <img src="image_en/Delete_Versioned_Layer_en.png"></h3>
+<p>Via « Base de données » → « PG Version » → « Supprimer le versionnement de la
+couche ». Cela supprime la vue <code>_version</code>, la vue temporelle, la table de
+journal avec tout l'historique et les métadonnées. La table elle-même reste avec
+son contenu actuel.</p>
+<p>Cette opération est irréversible. Tant qu'un éditeur a des modifications non
+validées, le versionnement n'est pas supprimé.</p>
+
+<h3 id="time">4.12 Affichage temporel</h3>
+<p>La vue <code>&lt;table&gt;_version_time</code> contient chaque état validé de chaque
+objet avec les colonnes <code>start_time</code> et <code>end_time</code>. À tout
+instant, exactement un état par objet est valide. Chargez la vue comme couche et,
+dans les propriétés de la couche sous « Temporel », choisissez des champs séparés
+pour le début et la fin avec ces deux colonnes. Le contrôleur temporel de QGIS
+rejoue alors l'évolution des données.</p>
+
+<!-- ================================================================== -->
+<h2 id="tips">5. Conseils pratiques</h2>
+
+<h3>5.1 Paramètres QGIS pour les grandes couches</h3>
+<ul>
+<li>Préférences → Options → Sources de données : comportement de la table
+attributaire « Afficher les entités visibles sur la carte ».</li>
+<li>Préférences → Options → Rendu : activer le cache de rendu et le rendu des
+couches en parallèle sur plusieurs cœurs.</li>
+</ul>
+
+<h3>5.2 Nouveaux objets et clé primaire</h3>
+<p>La clé primaire des nouveaux objets provient de la séquence de la table ; QGIS
+affiche la valeur par défaut dans le formulaire. Pour éviter que les éditeurs la
+modifient par erreur, masquez le champ dans Propriétés de la couche → Formulaire
+d'attributs et enregistrez le style par défaut dans la base. La clé d'un objet
+existant ne peut pas être modifiée.</p>
+
+<h3>5.3 Mettre à jour par copier-coller</h3>
+<p>Les objets d'une autre couche peuvent être copiés et collés dans la couche
+versionnée comme d'habitude. Pour des mises à jour plus importantes, la
+<a href="#incremental">mise à jour incrémentale</a> est le meilleur choix : elle ne
+reprend que les différences.</p>
+
+<h3>5.4 Suppressions importantes</h3>
+<p>Pour beaucoup d'objets, utilisez « Supprimer directement dans la base »
+(<a href="#delete">4.9</a>).</p>
+
+</body>
+</html>

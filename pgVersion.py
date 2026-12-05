@@ -40,6 +40,7 @@ except ImportError:
     from qgis.PyQt.QtWidgets import QAction      # Qt5 (QGIS 3)
 
 MENU = 'PG Version'
+HELP_LANGUAGES = ('de', 'en', 'fr', 'es')
 
 
 class PgVersion(QObject):
@@ -576,7 +577,7 @@ class PgVersion(QObject):
         self.upgradeDlg.show()
 
     def doHelp(self):
-        locale = 'de' if self.locale == 'de' else 'en'
+        locale = self.locale if self.locale in HELP_LANGUAGES else 'en'
         help_dir = os.path.join(self.plugin_path, 'docs', 'help')
         with open(os.path.join(help_dir, 'style', 'style.css'), encoding='utf-8') as f:
             css = f.read()

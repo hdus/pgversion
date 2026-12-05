@@ -56,7 +56,7 @@ def test_sql_files_are_ascii():
 
 def test_help_pages_images_and_links():
     help_dir = os.path.join(ROOT, 'docs', 'help')
-    for lang in ('de', 'en'):
+    for lang in ('de', 'en', 'fr', 'es'):
         with open(os.path.join(help_dir, 'dokumentation_pgversion_QGIS3_%s.html' % lang),
                   encoding='utf-8') as f:
             html = f.read()

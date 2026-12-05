@@ -36,7 +36,7 @@ changelog=
     - plugin: new conflict window: base state, my version and the other version side by side on
       the map and in a comparison table, a decision per object, all applied in one transaction
     - works with LATIN1 databases
-    - new documentation (German/English), German translation completed
+    - new documentation and complete translations in German, English, French and Spanish
     - test suite (database and plugin in QGIS 3.40, 3.44 and 4.2) with CI
     3.6.4
     - Issue #35 fixed - pgVersion fails on tables with "GENERATED ALWAYS AS IDENTITY" primary key
