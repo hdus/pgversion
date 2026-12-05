@@ -2,7 +2,7 @@
 name=PgVersion
 description=Client for the Postgres Versioning System pgvs
 category=Database
-version=3.6.4
+version=4.0.0
 qgisMinimumVersion=3.40
 qgisMaximumVersion=4.99
 class_name=PgVersion
@@ -18,7 +18,7 @@ about=Versioning of PostGIS tables like a version control system: every editor w
 ; Optional items:
 
 changelog=
-    next release (pgvs 3.0.0)
+    4.0.0 (pgvs 3.0.0)
     - new database part pgvs 3.0 in one script sql/pgvs_install.sql (install, upgrade from 2.x
       with history and pending edits, repeatable)
     - commits write real UPDATE/INSERT/DELETE: foreign keys and triggers on the table behave
@@ -126,7 +126,7 @@ changelog=
     3.0.0
     - initial release for QGIS3
 
-homepage=https://github.com/hdus/pgversion
+homepage=https://www.kappasys.ch/pgversion/
 tracker=https://github.com/hdus/pgversion/issues
 repository=https://github.com/hdus/pgversion.git
 icon=icons/pgversion-log.svg
