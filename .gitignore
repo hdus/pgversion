@@ -8,3 +8,4 @@ tools
 forms/symbology-style.db
 __pycache__/
 .pytest_cache/
+website/dist/

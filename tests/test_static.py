@@ -2,6 +2,7 @@
 import configparser
 import os
 import re
+import sys
 
 from conftest import ROOT
 
@@ -95,3 +96,23 @@ def test_qm_files_are_up_to_date():
     for name in os.listdir(folder):
         if name.startswith('pgVersion_') and name.endswith('.ts'):
             assert os.path.exists(os.path.join(folder, name[:-3] + '.qm')), name
+
+
+def test_website_builds_with_working_links(tmp_path):
+    """Every page of the website and of the manual it contains links only
+    to files that exist."""
+    sys.path.insert(0, os.path.join(ROOT, 'website'))
+    import build
+    out = build.build(str(tmp_path / 'pgversion'))
+    pages = []
+    for folder, _, files in os.walk(out):
+        pages += [os.path.join(folder, f) for f in files if f.endswith('.html')]
+    assert len(pages) == 8                      # 4 start pages, 4 manuals
+    for page in pages:
+        with open(page, encoding='utf-8') as f:
+            text = f.read()
+        for link in re.findall(r'(?:href|src)="([^"#:]+)(?:#[^"]*)?"', text):
+            target = os.path.normpath(os.path.join(os.path.dirname(page), link))
+            if link.endswith('/'):
+                target = os.path.join(target, 'index.html')
+            assert os.path.exists(target), (page, link)
