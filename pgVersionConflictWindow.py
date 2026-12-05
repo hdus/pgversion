@@ -17,15 +17,15 @@ email                : horst.duester@kappasys.ch
  *                                                                         *
  ***************************************************************************/
 """
-from qgis.core import QgsFeatureRequest, QgsProject
+from qgis.core import QgsApplication, QgsFeatureRequest, QgsProject
 from qgis.gui import QgsMapCanvas, QgsMapToolPan, QgsMapToolZoom, QgsRubberBand
 from qgis.PyQt.QtCore import QSettings, Qt
-from qgis.PyQt.QtGui import QColor, QIcon
+from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import (QComboBox, QDockWidget, QMainWindow,
                                  QMessageBox, QPushButton, QTableWidget)
 
 from .dbtools.dbtools import DbError
-from .pgVersionTools import icon_path, wait_cursor
+from .pgVersionTools import wait_cursor
 
 try:
     from qgis.PyQt.QtGui import QAction          # Qt6 (QGIS 4)
@@ -54,11 +54,14 @@ class ConflictWindow(QMainWindow):
         self.canvas.setExtent(layer.extent())
         self.setCentralWidget(self.canvas)
 
-        actionZoomIn = QAction(QIcon(icon_path('ZoomIn.png')), self.tr('Zoom in'), self)
-        actionZoomOut = QAction(QIcon(icon_path('ZoomOut.png')), self.tr('Zoom out'), self)
-        actionZoomFull = QAction(QIcon(icon_path('ZoomFullExtent.png')),
-                                 self.tr('Fullextent'), self)
-        actionPan = QAction(QIcon(icon_path('Pan.png')), self.tr('Pan'), self)
+        # standard QGIS map tool icons (follow the QGIS theme)
+        def tool_action(icon, text):
+            return QAction(QgsApplication.getThemeIcon(icon), text, self)
+
+        actionZoomIn = tool_action('/mActionZoomIn.svg', self.tr('Zoom in'))
+        actionZoomOut = tool_action('/mActionZoomOut.svg', self.tr('Zoom out'))
+        actionZoomFull = tool_action('/mActionZoomFullExtent.svg', self.tr('Fullextent'))
+        actionPan = tool_action('/mActionPan.svg', self.tr('Pan'))
         for action in (actionZoomIn, actionZoomOut, actionPan):
             action.setCheckable(True)
 
