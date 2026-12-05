@@ -103,28 +103,30 @@ class PgVersionLoadDialog(QDialog, FORM_CLASS):
         self.accept()
 
     def loadVersionLayer(self, schema, table):
-        with wait_cursor():
-            try:
-                row = self.db.row("""
-                    SELECT * FROM versions.version_tables
-                     WHERE version_table_schema = %s AND version_table_name = %s""", (schema, table))
-            except DbError as error:
-                QMessageBox.information(
-                    None, self.tr('DB error'),
-                    self.tr('The following error came up when loading the layer:\n{0}').format(error))
-                return
-            if row is None:
-                return
-            name = row['version_table_name']
-            if self.tools.vectorLayerExists(name) or self.tools.vectorLayerExists(name + ' (modified)'):
-                QMessageBox.warning(None, '', self.tr('Layer {0} is already loaded').format(table))
-                return
+        """Load the *_version view of a versioned table. Messages are shown
+        without busy cursor."""
+        try:
+            row = self.db.row("""
+                SELECT * FROM versions.version_tables
+                 WHERE version_table_schema = %s AND version_table_name = %s""", (schema, table))
+        except DbError as error:
+            QMessageBox.information(
+                None, self.tr('DB error'),
+                self.tr('The following error came up when loading the layer:\n{0}').format(error))
+            return
+        if row is None:
+            return
+        name = row['version_table_name']
+        if self.tools.vectorLayerExists(name) or self.tools.vectorLayerExists(name + ' (modified)'):
+            QMessageBox.warning(None, '', self.tr('Layer {0} is already loaded').format(table))
+            return
 
-            uri = QgsDataSourceUri(self.uri)
-            uri.setDataSource(row['version_view_schema'], row['version_view_name'],
-                              row['version_view_geometry_column'] or '', '', row['version_view_pkey'])
+        uri = QgsDataSourceUri(self.uri)
+        uri.setDataSource(row['version_view_schema'], row['version_view_name'],
+                          row['version_view_geometry_column'] or '', '', row['version_view_pkey'])
+        with wait_cursor():
             layer = QgsVectorLayer(uri.uri(False), name, 'postgres')
-            if not layer.isValid():
-                QMessageBox.warning(None, '', self.tr('Layer {0} could not be loaded').format(table))
-                return
-            QgsProject.instance().addMapLayer(layer)
+            if layer.isValid():
+                QgsProject.instance().addMapLayer(layer)
+        if not layer.isValid():
+            QMessageBox.warning(None, '', self.tr('Layer {0} could not be loaded').format(table))

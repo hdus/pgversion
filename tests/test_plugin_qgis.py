@@ -17,11 +17,14 @@ qgis_core = pytest.importorskip('qgis.core')
 from qgis.core import QgsDataSourceUri, QgsProject, QgsProviderRegistry, QgsVectorLayer  # noqa: E402
 from qgis.gui import QgsMapCanvas  # noqa: E402
 from qgis.PyQt.QtCore import QObject, pyqtSignal  # noqa: E402
-from qgis.PyQt.QtWidgets import QMainWindow, QMessageBox  # noqa: E402
+from qgis.PyQt.QtWidgets import QApplication, QMainWindow, QMessageBox  # noqa: E402
 
 from conftest import ROOT, create_parcels, connect  # noqa: E402
 
 PLUGIN_PARENT = os.path.join(os.path.dirname(ROOT), '_qgis_plugins')
+
+# dialogs that were opened while the busy cursor was shown (see plugin fixture)
+busy_dialogs = []
 
 
 @pytest.fixture(scope='session')
@@ -91,10 +94,13 @@ class FakeIface(QObject):
 def boxes(monkeypatch):
     """Answers every message box with Yes and records the texts."""
     shown = []
+    busy_dialogs.clear()
 
     def record(kind):
         def box(parent, title, text, *args, **kwargs):
             shown.append((kind, title, text))
+            if QApplication.overrideCursor() is not None:
+                busy_dialogs.append((kind, title))
             return QMessageBox.StandardButton.Yes
         return staticmethod(box)
 
@@ -109,6 +115,8 @@ def plugin(qgis_app, boxes, monkeypatch):
     from pgversion.forms.CommitMessage import CommitMessageDialog
 
     def accept(dialog):
+        if QApplication.overrideCursor() is not None:
+            busy_dialogs.append(('commit dialog', ''))
         dialog.textEdit.setText('commit from QGIS')
         dialog.buttonBox_accepted()
         return dialog.result()
@@ -120,6 +128,9 @@ def plugin(qgis_app, boxes, monkeypatch):
     yield plg
     QgsProject.instance().removeAllMapLayers()
     plg.unload()
+    # no dialog or message may appear while the busy cursor is shown
+    assert busy_dialogs == []
+    assert QApplication.overrideCursor() is None
 
 
 def layer(db, user, table='parzellen_version', key='id', geom='geom', name='parzellen'):

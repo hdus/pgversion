@@ -116,11 +116,14 @@ class ConflictWindow(QMainWindow):
         with wait_cursor():
             self._remove_conflict_layer()
             records = self.tools.confRecords(self.layer)
-            if records is None:
-                self.close()
-                self.parent.doCommit()
-                return
+        if records is None:
+            # all resolved: the commit dialog waits for the user, so no
+            # busy cursor from here on
+            self.close()
+            self.parent.doCommit()
+            return
 
+        with wait_cursor():
             self.cmbMerge.clear()
             self.cmbMerge.addItems(records)
 

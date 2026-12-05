@@ -354,10 +354,8 @@ class PgVersion(QObject):
 
         try:
             with wait_cursor():
-                db = self.tools.layerDB('doRollback', layer)
-                if not self.tools.check_PGVS_revision(db):
-                    return
-                db.value('SELECT versions.pgvsrollback(%s, %s)', (versioned.name, revision))
+                self.tools.layerDB('doRollback', layer).value(
+                    'SELECT versions.pgvsrollback(%s, %s)', (versioned.name, revision))
         except DbError as error:
             self.tools.show_error(self.tr('Rollback'), error)
             return
