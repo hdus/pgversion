@@ -64,3 +64,19 @@
       margin-bottom: 10px;
       background-color: #f9f9f9;
     }
+
+    pre {
+      font-family: monospace;
+      font-size: 10pt;
+      background-color: #f3f4f6;
+      padding: 6px;
+    }
+
+    table {
+      border-collapse: collapse;
+    }
+
+    th {
+      background-color: #e5e7eb;
+      text-align: left;
+    }

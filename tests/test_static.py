@@ -52,3 +52,46 @@ def test_sql_files_are_ascii():
                     data = f.read()
                 bad = [i for i, b in enumerate(data) if b > 127]
                 assert bad == [], '%s has non-ASCII bytes at %s' % (name, bad[:5])
+
+
+def test_help_pages_images_and_links():
+    help_dir = os.path.join(ROOT, 'docs', 'help')
+    for lang in ('de', 'en'):
+        with open(os.path.join(help_dir, 'dokumentation_pgversion_QGIS3_%s.html' % lang),
+                  encoding='utf-8') as f:
+            html = f.read()
+        images = re.findall(r'<img src="([^"]+)"', html)
+        assert images
+        assert [i for i in images if not os.path.exists(os.path.join(help_dir, i))] == []
+        anchors = set(re.findall(r'id="([^"]+)"', html))
+        assert sorted(set(re.findall(r'href="#([^"]+)"', html)) - anchors) == []
+        # nothing of the pgvs 2.x documentation is left
+        for old in ('create_pgversion_schema', 'GRANT versions TO', 'psvscommit', 'pgpslogview'):
+            assert old not in html, (lang, old)
+
+
+def test_translations_keep_placeholders():
+    """A translation with other placeholders than its source breaks
+    str.format / % at runtime."""
+    import xml.etree.ElementTree as ET
+    pattern = re.compile(r'\{\d+\}|%[sd]')
+    broken = []
+    folder = os.path.join(ROOT, 'i18n')
+    for name in sorted(os.listdir(folder)):
+        if not name.endswith('.ts'):
+            continue
+        for message in ET.parse(os.path.join(folder, name)).getroot().iter('message'):
+            tr = message.find('translation')
+            if tr is None or tr.get('type') in ('unfinished', 'obsolete') or not tr.text:
+                continue
+            source = message.findtext('source')
+            if sorted(pattern.findall(source)) != sorted(pattern.findall(tr.text)):
+                broken.append((name, source[:50], tr.text[:50]))
+    assert broken == []
+
+
+def test_qm_files_are_up_to_date():
+    folder = os.path.join(ROOT, 'i18n')
+    for name in os.listdir(folder):
+        if name.startswith('pgVersion_') and name.endswith('.ts'):
+            assert os.path.exists(os.path.join(folder, name[:-3] + '.qm')), name

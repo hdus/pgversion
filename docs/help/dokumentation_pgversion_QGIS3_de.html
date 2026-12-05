@@ -1,805 +1,440 @@
 <!DOCTYPE html>
 <html>
 <head>
-<title>Hilfe PgVersion 3.6.1</title>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<TITLE>PostGIS Versioning - pgVersion 3.6.1</TITLE>
+<title>Hilfe PgVersion – pgvs 3</title>
 </head>
 <body>
-  <DIV CLASS="header" ID="header">
-  <H1>PostGIS Versioning - pgVersion 3.6.1</H1>
-  <H3>Dr. Horst Duester, 2026, horst.duester@kappasys.ch</H3>
-  </DIV>
-
-  <DIV CLASS="toc">
-
-    <OL>
-    <LI><A HREF="#toc1">1. Administration</A>
-      <UL>
-        <LI><A HREF="#toc11">1.1 Installation der Datenbank</A>
-        <UL>
-          <LI><A HREF="#toc111">1.1.1 Login-Rollen</A>
-          <LI><A HREF="#toc112">1.1.2 Authentifizierung an der Datenbank</A>
-          <LI><A HREF="#toc113">1.1.3 Konfiguration der Datenbank</A>
-          <LI><A HREF="#toc114">1.1.4 Aktivieren der PostGIS Erweiterung für die Datenbank</A>
-        </UL>
-        <LI><A HREF="#toc12">1.2 Installation des QGIS Plugins PgVersion</A>
-        <LI><A HREF="#toc13">1.3 Installation von PgVersion</A>
-        <UL>
-          <LI><A HREF="#toc131">1.3.1 Installation über die Kommandozeile</A>
-          <LI><A HREF="#toc132">1.3.2 Installation mit dem QGIS Plugin</A>
-          <LI><A HREF="#toc133">1.3.3 Rechtemanagement</A>
-        </UL>
-      </UL>
-    <LI><A HREF="#toc2">Funktionalität des PgVersion Plugins</A>
-      <UL>
-        <LI><A HREF="#toc21">2.1 Enthaltene Datenbank-Funktionen</A>
-        <UL>
-          <LI><A HREF="#toc211">2.1.1 pgvsinit</A>
-          <LI><A HREF="#toc212">2.1.2 pgvscommit</A>
-          <LI><A HREF="#toc213">2.1.3 pgvsmerge</A>
-          <LI><A HREF="#toc214">2.1.4 pgvsdrop</A>
-          <LI><A HREF="#toc215">2.1.5 pgvsrevert</A>
-          <LI><A HREF="#toc216">2.1.6 pgvsrevision</A>
-          <LI><A HREF="#toc217">2.1.7 pgvslogview</A>
-          <LI><A HREF="#toc218">2.1.8 pgvsrollback</A>
-          <LI><A HREF="#toc218">2.1.9 pgvsincrementalupdate</A>
-        </UL>
-      </UL>
-    <LI><A HREF="#toc3">Umsetzung als PgVersion Plugin in QGIS</A>
-      <UL>
-        <LI><A HREF="#toc31">3.1 Verbindung zur Datenbank </A>
-        <LI><A HREF="#toc32">3.2 Layer mit dem Versionierungssystem versehen</A>
-        <LI><A HREF="#toc33">3.3 Laden des versionierten Layers</A>
-        <LI><A HREF="#toc34">3.4 Änderungen übergeben</A>
-        <LI><A HREF="#toc35">3.5 Auf die HEAD Revision zurücksetzen</A>
-        <LI><A HREF="#toc36">3.6 Unterschiede anzeigen</A>
-        <LI><A HREF="#toc37">3.7 Logs anzeigen</A>
-        <LI><A HREF="#toc38">3.8 Löschen ausgewählter Objekte direkt in der Datenbank</A>
-        <LI><A HREF="#toc39">3.9 Versionierung der Ebene löschen</A>
-      </UL>
-    <LI><A HREF="#toc4">Tipps für die Praxis:</A>
-      <UL>
-        <LI><A HREF="#toc41">4.1 Grundsätzliche Einstellungen in QGIS</A>
-        <LI><A HREF="#toc42">4.2 Historisierung eines Layers mit bigint Datentyp der ID Spalte</A>
-        <LI><A HREF="#toc43">4.3 Anpassen vorhander Objektgeometrien eines Layers</A>
-        <LI><A HREF="#toc44">4.4 Anpassen vorhandener Attribute eines Layers</A>
-        <LI><A HREF="#toc45">4.5 Ein neues Objekt zu einem Layer hinzufügen</A>
-        <LI><A HREF="#toc46">4.6 Objekte in einem Layer löschen</A>
-        <LI><A HREF="#toc47">4.7 Aktuell durchgeführte Änderungen verwerfen</A>
-        <LI><A HREF="#toc48">4.8 Auf eine vorherige Revision eines Layers zurückgehen</A>
-        <LI><A HREF="#toc49">4.9 Einen Layer aus der Versionierung entfernen</A>
-        <LI><A HREF="#toc410">4.10 Auflösen eines Konflikts bei der Bearbeitung</A>
-        <LI><A HREF="#toc411">4.11 Aktualisieren mit copy/paste am QGIS Bildschirm</A>
-        <LI><A HREF="#toc412">4.12 NULL Werte der Primary-Key Spalte nicht erlaubt</A>
-      <UL>
-    </UL>
-    </OL>
-  </DIV>
-
-<A NAME="toc1"></A>
-<H1>1. Administration</H1>
-
-Dieser Abschnitt befasst sich mit der Installation und Administration der Datenbank als Vorbereitung für die Arbeit mit PGVersion.
-
-<A NAME="toc11"></A>
-<H2>1.1 Installation der Datenbank</H2>
-
-Als Beispiel nehmen wir an, dass die Datenbank <CODE>historisierung</CODE> heißt und vom Standard-Administrator <CODE>postgres</CODE> auf dem Server mit der IP-Adresse <CODE>192.168.2.10</CODE> installiert werden soll.
-
-<figure>
-  <img src="image_de/CreateDatabase_de.png" alt="CreateDatabase_de">
-  <figcaption>Abbildung 1: Erstellen einer neuen Datenbank mit PgAdmin3.</figcaption>
-</figure>
-
-<P>
-<CODE>createdb -U postgres -h 192.168.2.10 historisierung</CODE>
-
-<A NAME="toc111"></A>
-<H3>1.1.1 Login-Rollen</H3>
-
-Zum Testen werden zwei Login-Rollen (nutzer1 und nutzer2) für die Datenbank erstellt. Dies kann entweder über das Administrations-Tool PgAdmin3 stattfinden. Zur Vereinfachung sind Benutzername und Passwort identisch.
-
-<P>
-Oder unter Linux in der Bash ausgeführt werden.
-
-<P>
-<CODE>
-createuser -U postgres -h 192.168.2.10 -S -D -R -e nutzer1 -W<br>
-createuser -U postgres -h 192.168.2.10 -S -D -R -e nutzer2 -W
-</CODE>
-
-<A NAME="toc112"></A>
-<H3>1.1.2 Authentifizierung an der Datenbank</H3>
-
-Die Konfigurationsdatei zur Authentifizierung pg_hba.conf muss den Erfordernissen der Nutzerumgebung angepasst werden. Es werden Einträge für gültige IP-Adressbereiche und zur Authentifizierung hinzugefügt.
-
-<P>
-Weitere Informationen finden Sie in der Hilfe des PostgreSQL-Projektes:
-<a href="https://www.postgresql.org/docs/9.6/static/auth-pg-hba-conf.html">https://www.postgresql.org/docs/9.6/static/auth-pg-hba-conf.html</a>
-
-<A NAME="toc113"></A>
-<H3>1.1.3 Konfiguration der Datenbank</H3>
-
-Es erfolgt nun die Anpassung PostgeSQL Konfigurationsdatei <CODE>postgresql.conf</CODE>. Es gibt hier eine Vielzahl von Einstellungsmöglichkeiten. Notwendig sind für den Beginn aber nur die Parameter <CODE>port</CODE> und <CODE>listen_addresses</CODE>. Diese gewähren den Datenbankzugriff über das Netzwerk. Daher ändern wir den folgenden Eintrag:
-
-<P>
-<CODE>
-listen_addresses = '*'<br>
-port = 5432
-</CODE>
-
-<P>
-Alle weiteren Parameter belassen wir an dieser Stelle wie sie sind.
-
-<A NAME="toc114"></A>
-<H3>1.1.4 Aktivieren der PostGIS Erweiterung für die Datenbank</H3>
-
-Um räumliche Funktionalität in PostgreSQL nutzen zu können, muss die Datenbank um die PostGIS Erweiterungen ergänzt werden. Dies kann entweder über das Administrations-Tool PgAdmin3 stattfinden oder unter Linux in der Bash ausgeführt werden.
-
-<figure>
-  <img src="image_de/InstallPostGISExtension_de.png" alt="InstallPostGISExtension_de">
-  <figcaption>Abbildung 2: PostGIS Erweiterung installieren.</figcaption>
-</figure>
-
-<P>
-Erweiterung um GIS-Funktionen nach Anmeldung an der Datenbank mit dem Befehl:
-<CODE>
-psql -U postgres -h 192.168.2.10 historisierung
-</CODE>
-
-<P>
-<CODE>
-historisierung=# CREATE EXTENSION postgis;
-</CODE>
-
-<A NAME="toc12"></A>
-<H2>1.2 Installation des QGIS Plugins PgVersion</H2>
-
-PgVersion steht als Plugin über das QGIS Plugin-Repository  zur Verfügung und kann dadurch einfach über den QGIS Plugin Manager installiert werden.
-
-<P>
-Nach der Installation liegt es im Arbeitsverzeichnis des Benutzers.
-
-<P>
-unter Linux:<br>
-<CODE>
-/home/&#60;benutzer&#62;/.local/share/QGIS/QGIS3/profiles/default/python/plugins/pgversion/
-</CODE>
-
-<P>
-unter Windows:<br>
-<CODE>
-C:\Users\&#60;benutzer&#62;\AppData\Roaming\QGIS\QGIS3\profiles\default\python/plugins/pgversion/
-</CODE>
-
-<A NAME="toc13"></A>
-<H2>1.3 Installation von PgVersion</H2>
-
-Die Erweiterung der Datenbank mit den pgvs-Funktionen von PgVersion wird normalerweise von einem Rechner aus gestartet, auf dem das entsprechende QGIS Plugin „pgversion“ installiert ist. Es gibt dabei die Möglichkeit es über die Kommandozeile oder das Plugin zu installieren.
-
-<A NAME="toc131"></A>
-<H3>1.3.1 Installation über die Kommandozeile</H3>
-
-Wechseln Sie in das docs Verzeichnis des Plugins.
-
-<P>
-unter Linux:<br>
-<CODE>
-/home/&#60;benutzer&#62;/.local/share/QGIS/QGIS3/profiles/default/python/plugins/pgversion/docs/
-</CODE>
-
-<P>
-unter Windows:<br>
-</CODE>
-C:\Users\&#60;benutzer&#62;\AppData\Roaming\QGIS\QGIS3\profiles\default\python/plugins/pgversion/docs/
-</CODE>
-
-<P>
-Führen Sie folgenden Befehl über die Kommandozeile aus
-<CODE>
-psql -U postgres -d historisierung -h 192.168.2.10 -f create_pgversion_schema.sql
-</CODE>
-
-<P>
-Damit wird ein neues Schema <CODE>versions</CODE> in der Datenbank <CODE>historisierung</CODE> angelegt, in das die neuen pgvs-Funktionen abgelegt sind.
-
-<P>
-Die Funktionen können grundsätzlich auch direkt auf der Datenbank ausgeführt werden. Das bedeutet, dass PgVersion auch ohne QGIS bzw. das QGIS-Plugin verwendet werden kann.
-
-<P>
-Desweiteren wird eine neue Gruppenrolle <CODE>versions</CODE> angelegt. Diese enthält bereits eine Reihe von Rechten, damit Login-Rollen, die Mitglied der Gruppenrolle <CODE>versions</CODE> sind, mit PgVersion arbeiten können.
-
-<A NAME="toc132"></A>
-<H3>1.3.2 Installation mit dem QGIS Plugin</H3>
-
-Die andere Möglichkeit besteht darin, die Installation der pgvs-Funktionen in QGIS über das geladene Plugin durchzuführen. Wenn Sie einige Layer in die neue Datenbank importiert haben und mit der Historisierung des ersten Layers beginnen möchten, klicken Sie auf das Icon. Dann kommt dazu die Meldung.
-
-<figure>
-  <img src="image_de/Install_pgvs_de.png" alt="Install_pgvs_de">
-  <figcaption>Abbildung 4: PgVs ist nicht installiert.</figcaption>
-</figure>
-
-<P>
-Klicken Sie nun auf das Icon Install pgvs, um die Versionierung zu installieren. Danach sollte eine Erfolgsmeldung erscheinen.
-
-<figure>
-  <img src="image_de/Install_pgvs_success_de.png" alt="Install_pgvs_success_de">
-  <figcaption>Abbildung 5: Die Installation von PgVs war erfolgreich.</figcaption>
-</figure>
-
-<A NAME="toc133"></A>
-<H3>1.3.3 Rechtemanagement</H3>
-
-Bevor nun damit begonnen wird, erste Layer zu versionieren, sollten ein paar <CODE>DEFAULT PRIVILEGES</CODE> ergänzt werden. Dazu kann z.B. wieder PgAdmin3, der QGIS DB Manager oder die Kommandozeile genutzt werden. Je nach Bedarf können die Rechte angepasst werden – hier ein Beispiel:
-
-<P>
-Rollen <CODE>nutzer1</CODE> und <CODE>nutzer2</CODE> werden Mitglied der Gruppenrolle versions
-<CODE><br>
-GRANT versions TO nutzer1;<br>
-GRANT versions TO nutzer2;
-</CODE>
-
-<P>
-Default Zugriff auf zukünftige Tabellen erlauben
-<CODE><br>
-ALTER DEFAULT PRIVILEGES IN SCHEMA public, versions GRANT ALL ON TABLES TO versions;
-</CODE>
-
-<P>
-Default Rechte auf Funktionen in Schema versions geben
-<CODE><br>
-ALTER DEFAULT PRIVILEGES IN SCHEMA versions, public GRANT EXECUTE ON FUNCTIONS TO versions;
-</CODE>
-
-<P>
-Default Rechte auf Sequenzen in Schemas versions und public geben
-<CODE><br>
-ALTER DEFAULT PRIVILEGES IN SCHEMA versions, public GRANT USAGE, SELECT ON SEQUENCES TO versions;
-</CODE>
-
-<P>
-Wenn eine Tabelle bereits vorher versioniert wurde, können entsprechende Rechte auch nachträglich gegeben werden. Die hier angegebenen Rechte können nach Bedarf angepasst werden.
-
-<P>
-Zugriff auf bereits existierende Tabellen erlauben
-<CODE><br>
-GRANT ALL ON ALL TABLES IN SCHEMA public, versions TO versions;
-</CODE>
-
-<P>
-Rechte auf alle Sequenzen in Schema public und versions geben
-<CODE><br>
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA versions, public TO versions;
-</CODE>
-
-<P>
-Rechte auf alle Funktionen in Schemas publich und versions geben
-<CODE><br>
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA versions, public TO versions;
-</CODE>
-
-<A NAME="toc2"></A>
-<H1>2. Funktionalität des PgVersion Plugins</H1>
-
-Nachdem die Datenbank <CODE>historisierung</CODE> mit dem Schema <CODE>versions</CODE> sowie den Nutzern <CODE>nutzer1</CODE> und <CODE>nutzer2</CODE> erstellt worden ist können die pgvs-Funktionen über das PgVersion Pugin genutzt werden.
-
-<P>
-Nach der Installation und Aktivierung des Plugins ist die Funktionalität über Icons in der Werkzeugleiste von QGIS erreichbar:
-
-<figure>
-  <img src="image_de/PgVersion_Toolbar_de.png" alt="PgVersion_Toolbar_de.png">
-  <figcaption>Abbildung 6: PG Version Werkzeugleiste.</figcaption>
-</figure>
-
-<P>
-Des Weiteren gibt es den Menüeintrag „Datenbank“ → „PG Version“:
-
-<figure>
-  <img src="image_de/PgVersion_Integration_de.png" alt="PgVersion_Integration_de">
-  <figcaption>Abbildung 7: PG Version Integration in das QGIS Menü.</figcaption>
-</figure>
-
-Jeder Benutzer der Versionierung arbeitet in seiner eigenen Sicht. Das entspricht im weitesten Sinne dem Arbeiten mit Subversion (SVN).
-
-<A NAME="toc21"></A>
-<H3>2.1 Enthaltene Datenbank-Funktionen</H3>
-
-Das bei der Initialisierung erstellte Schema <CODE>versions</CODE> enthält alle Informationen, die notwendig sind, um die versionierten Tabellen zu verwalten. Achten Sie darauf, keine Änderungen im Schema <CODE>versions</CODE> durchzuführen. Dies ist alleine den pgvs-Funktionen vorbehalten.
-
-<P>
-Sie haben übrigens auch die Option, die pgvs-Umgebung in der <CODE>template1</CODE> Datenbank des PostgreSQL Servers  zu installieren. In diesem Fall wird jede neu erstellte Datenbank die pgvs Umgebung automatisch enthalten.
-
-<A NAME="toc211"></A>
-<H3>2.1.1 pgvsinit</H3>
-
-Die pgvsinit() Funktion initialisiert die Versionierungsumgebung für einen einzelnen Layer. Der init-Befehl lautet:
-
-<P>
-<CODE>select * from versions.pgvsinit('&#60;schema&#62;.&#60;tabellenname&#62;');</CODE>
-
-<P>
-<b>
-Die Initialisierung arbeitet in 3 Schritten:
-</b>
-
+<div class="header" id="header">
+<h1>PostGIS-Versionierung mit PgVersion und pgvs 3</h1>
+<h3>Dr. Horst Duester, horst.duester@kappasys.ch</h3>
+</div>
+
+<div class="toc">
+<ol>
+<li><a href="#ueberblick">Überblick</a></li>
+<li><a href="#admin">Administration</a>
+  <ul>
+  <li><a href="#voraussetzungen">2.1 Voraussetzungen</a></li>
+  <li><a href="#datenbank">2.2 Datenbank vorbereiten</a></li>
+  <li><a href="#installation">2.3 pgvs installieren</a></li>
+  <li><a href="#upgrade">2.4 Upgrade von pgvs 2.x</a></li>
+  <li><a href="#rechte">2.5 Rollen und Rechte</a></li>
+  <li><a href="#tabellen">2.6 Anforderungen an versionierte Tabellen</a></li>
+  <li><a href="#web">2.7 Webanwendungen mit gemeinsamem Datenbank-Login</a></li>
+  </ul></li>
+<li><a href="#funktionen">Datenbank-Funktionen</a></li>
+<li><a href="#plugin">Arbeiten mit dem Plugin in QGIS</a>
+  <ul>
+  <li><a href="#init">4.1 Layer versionieren</a></li>
+  <li><a href="#laden">4.2 Versionierten Layer laden</a></li>
+  <li><a href="#commit">4.3 Bearbeiten und Änderungen übergeben</a></li>
+  <li><a href="#konflikte">4.4 Konflikte lösen</a></li>
+  <li><a href="#revert">4.5 Auf die HEAD-Revision zurücksetzen</a></li>
+  <li><a href="#diff">4.6 Unterschiede anzeigen</a></li>
+  <li><a href="#log">4.7 Logs, Auschecken, Tags und Rollback</a></li>
+  <li><a href="#incremental">4.8 Inkrementelles Update</a></li>
+  <li><a href="#delete">4.9 Löschen direkt in der Datenbank</a></li>
+  <li><a href="#alter">4.10 Tabellenstruktur ändern</a></li>
+  <li><a href="#drop">4.11 Versionierung entfernen</a></li>
+  <li><a href="#zeit">4.12 Zeitliche Darstellung</a></li>
+  </ul></li>
+<li><a href="#tipps">Tipps für die Praxis</a></li>
+</ol>
+</div>
+
+<!-- ================================================================== -->
+<h2 id="ueberblick">1. Überblick</h2>
+
+<p>PgVersion versioniert PostGIS-Tabellen ähnlich wie ein Versionskontrollsystem
+(z.&nbsp;B. Subversion) Dateien versioniert. Der Datenbankteil heisst <b>pgvs</b>
+und liegt im Schema <code>versions</code>; das QGIS-Plugin PgVersion ist die
+Oberfläche dazu. pgvs lässt sich auch ohne QGIS direkt mit SQL nutzen.</p>
+
+<p>Das Arbeitsmodell:</p>
 <ul>
-  <li>Ein View mit dem Namen <CODE>&#60;tabellenname&#62;_version</CODE> wird erstellt. Dieser hat die gleiche Struktur wie die ursprüngliche Tabelle.
-  <li>Es werden einige Regeln und Trigger für den neuen View erstellt.
-  <li>Es wird ein Datensatz zur Meta-Tabelle <CODE>versions.version_tables</CODE> hinzugefügt.
+<li>Für jede versionierte Tabelle <code>&lt;tabelle&gt;</code> legt pgvs einen View
+<code>&lt;tabelle&gt;_version</code> an. Bearbeitet wird nur dieser View.</li>
+<li>Jeder Bearbeiter sieht im View den aktuellen Stand (<b>HEAD</b>) mit seinen
+eigenen, noch nicht übergebenen Änderungen. Die Änderungen anderer sieht er erst,
+wenn diese sie übergeben haben.</li>
+<li>Mit <b>Commit</b> werden die eigenen Änderungen in die Tabelle geschrieben und
+bilden eine neue <b>Revision</b>. Jeder Stand jeder Revision bleibt erhalten:
+ältere Revisionen lassen sich anzeigen, vergleichen und wiederherstellen.</li>
+<li>Hat jemand anderes ein Objekt übergeben, nachdem Sie mit dessen Bearbeitung
+begonnen haben, entsteht ein <b>Konflikt</b>. Dann wird nichts übergeben, bis Sie
+entschieden haben, welche Fassung gilt.</li>
 </ul>
 
-Alle zukünftigen Änderungen, die Sie durchführen, finden auf dem View <CODE>&#60;tabellenname&#62;</CODE>_version statt. Wenn Sie die Geometrie oder den Attributwert eines versionierten PostGIS-Layers ändern möchten, können Sie dies in der gleichen Art und Weise zu tun, wie Sie eine echte Tabelle bearbeiten.
+<!-- ================================================================== -->
+<h2 id="admin">2. Administration</h2>
 
-<P>
-Nachdem die Änderungen für den Layer gespeichert wurden, werden sie sichtbar – aber nur für Sie. Dazu werden sie in einem temporären Zustand, als Memory Layer gespeichert. Um die Änderungen für den Rest der Welt sichtbar zu machen, müssen Sie Ihre Änderungen an die Datenbank committen.
+<h3 id="voraussetzungen">2.1 Voraussetzungen</h3>
+<ul>
+<li>PostgreSQL 15 oder neuer mit PostGIS 3 (Tabellen ohne Geometrie lassen sich ebenfalls versionieren).</li>
+<li>QGIS 3.40 bis 4.x mit dem Python-Modul <code>psycopg2</code> (in den üblichen QGIS-Installationen enthalten).</li>
+<li>Die Datenbank darf einen beliebigen Zeichensatz haben (z.&nbsp;B. UTF8 oder LATIN1).</li>
+</ul>
 
-<P>
-Es ist nicht möglich, die Struktur der darunterliegenden Tabelle zu ändern. Wenn Sie dies tun wollen, müssen Sie das Versionierungssystem aus der Tabelle löschen, wie später beschrieben wird. Dann können Sie Ihre Änderungen vornehmen. Anschliessend müssen Sie wieder das Versionierungssystem für die Tabelle initialisieren.
+<h3 id="datenbank">2.2 Datenbank vorbereiten</h3>
+<p>Als Beispiel heisst die Datenbank <code>historisierung</code>. Sie wird angelegt
+und um PostGIS erweitert, z.&nbsp;B. mit pgAdmin oder auf der Kommandozeile:</p>
+<pre>createdb -U postgres -h &lt;server&gt; historisierung
+psql -U postgres -h &lt;server&gt; -d historisierung -c "CREATE EXTENSION postgis"</pre>
+<p><img src="image_de/CreateDatabase_de.png"><br>
+<i>Abbildung 1: Neue Datenbank in pgAdmin anlegen.</i></p>
+<p><img src="image_de/InstallPostGISExtension_de.png"><br>
+<i>Abbildung 2: PostGIS-Erweiterung installieren.</i></p>
+<p>Für die Bearbeiter werden Login-Rollen benötigt, z.&nbsp;B.:</p>
+<pre>createuser -U postgres -h &lt;server&gt; -P nutzer1
+createuser -U postgres -h &lt;server&gt; -P nutzer2</pre>
+<p>Netzwerkzugriff und Authentifizierung werden wie üblich in
+<code>postgresql.conf</code> (<code>listen_addresses</code>) und
+<code>pg_hba.conf</code> eingerichtet, siehe die
+<a href="https://www.postgresql.org/docs/current/auth-pg-hba-conf.html">PostgreSQL-Dokumentation</a>.</p>
 
+<h3 id="installation">2.3 pgvs installieren</h3>
+<p>Der gesamte Datenbankteil steckt in einem einzigen Skript
+<code>sql/pgvs_install.sql</code> im Plugin-Verzeichnis:</p>
+<pre>Linux:   ~/.local/share/QGIS/QGIS3/profiles/default/python/plugins/pgversion/sql/
+Windows: %APPDATA%\QGIS\QGIS3\profiles\default\python\plugins\pgversion\sql\</pre>
+<p>Dasselbe Skript installiert pgvs neu, aktualisiert ältere Installationen und
+kann jederzeit erneut ausgeführt werden. Es läuft in einer einzigen Transaktion:
+entweder wird alles übernommen oder nichts. Es muss von einem Superuser (oder
+einer Rolle, die Rollen anlegen darf und Mitglied von <code>versions</code> ist)
+ausgeführt werden.</p>
 
-<A NAME="toc212"></A>
-<H3>2.1.2 pgvscommit</H3>
+<p><b>Auf der Kommandozeile:</b></p>
+<pre>psql -U postgres -h &lt;server&gt; -d historisierung -f pgvs_install.sql</pre>
 
-Wenn Ihre Änderungen nach einer Weile abgeschlossen sind, müssen Sie diese an die Master PostGIS-Tabelle übergeben (committen). Auf diese Weise stellen Sie Ihre Änderungen den anderen Benutzern zur Verfügung.
+<p><b>Mit dem Plugin:</b> Wählen Sie in QGIS einen PostGIS-Layer der Datenbank
+und eine beliebige PgVersion-Aktion, z.&nbsp;B. „Die Ebene zur Versionierung vorbereiten“.
+Ist pgvs noch nicht installiert, bietet das Plugin die Installation an.
+Klicken Sie auf „Install pgvs“. Die Verbindung muss dafür mit einer Rolle mit
+ausreichenden Rechten (s. oben) aufgebaut sein.</p>
+<p><img src="image_de/Install_pgvs_de.png"><br>
+<i>Abbildung 3: pgvs ist nicht installiert.</i></p>
+<p><img src="image_de/Install_pgvs_success_de.png"><br>
+<i>Abbildung 4: Die Installation war erfolgreich.</i></p>
 
-<P>
-Der commit Befehl lautet:
-<P>
-<CODE>
-select * from
-versions.psvscommit('&#60;schema&#62;.&#60;tabellenname&#62;',
-'<_log-Nachricht_>');
-</CODE>
+<p>Die Installation legt das Schema <code>versions</code>, die Funktionen und die
+Rollen <code>versions</code>, <code>pgvs_editor</code> und <code>pgvs_proxy</code>
+an (siehe <a href="#rechte">2.5</a>). Nehmen Sie im Schema <code>versions</code>
+keine Änderungen von Hand vor; das ist den pgvs-Funktionen vorbehalten.</p>
 
-<P>
-Manchmal kommt es vor, dass zwei oder mehrere Benutzer an dem selben Tabellenobjekt arbeiten. In diesem Fall listet die Funktion pgvscommit() die in Konflikt stehenden Datensätze auf. Die Konflikt-Objekte werden nicht in der Datenbank gespeichert. Bitte kontaktieren Sie in diesem Fall den anderen Benutzer in der Fehlermeldung, um zu diskutieren, welche Änderung in die Datenbank übernommen werden soll.
+<h3 id="upgrade">2.4 Upgrade von pgvs 2.x</h3>
+<p>Trifft das Plugin auf eine Datenbank mit pgvs 2.x, bietet es bei jeder Aktion
+das Upgrade an („Upgrade pgvs to Revision 3.0.0“). Alternativ führen Sie
+<code>pgvs_install.sql</code> auf der Kommandozeile aus. Das Upgrade übernimmt
+alle versionierten Tabellen mit ihrer vollständigen Historie, und auch noch nicht
+übergebene Änderungen der Bearbeiter bleiben erhalten.</p>
+<p>Wird das Upgrade von einem Bearbeiter ohne die nötigen Rechte gestartet,
+meldet das Plugin den Datenbankfehler und ändert nichts. Das Upgrade sollte daher
+der Datenbank-Administrator durchführen.</p>
+<p>Nach dem Upgrade gilt das neue Rechtemodell. Bestehende Mitglieder der Rolle
+<code>versions</code> können weiterarbeiten wie bisher. Neue Bearbeiter sollten
+nur noch <code>pgvs_editor</code> erhalten.</p>
 
-<A NAME="toc213"></A>
-<H3>2.1.3 pgvsmerge</H3>
+<h3 id="rechte">2.5 Rollen und Rechte</h3>
+<table border="1" cellpadding="4" cellspacing="0">
+<tr><th>Rolle</th><th>Zweck</th></tr>
+<tr><td><code>versions</code></td><td>Besitzt alle pgvs-Objekte (Funktionen, Log-Tabellen, Views).
+Für die tägliche Arbeit muss niemand Mitglied sein.</td></tr>
+<tr><td><code>pgvs_editor</code></td><td>Bearbeiter: dürfen die <code>_version</code>-Views lesen
+und bearbeiten, die Historie lesen und die pgvs-Funktionen aufrufen.</td></tr>
+<tr><td><code>pgvs_proxy</code></td><td>Logins, die im Namen anderer Personen bearbeiten
+(Webanwendungen mit einem gemeinsamen Login, siehe <a href="#web">2.7</a>).</td></tr>
+</table>
+<p>Typische Einrichtung:</p>
+<pre>-- einmal pro Schema mit versionierten Tabellen
+GRANT USAGE, CREATE ON SCHEMA public TO versions;
 
-Um Konflikte zu lösen dient der Befehl:
+-- pro Bearbeiter
+GRANT pgvs_editor TO nutzer1, nutzer2;</pre>
+<p>Bearbeiter haben <b>keine</b> Rechte auf die Originaltabelle und die
+Log-Tabellen. Jede Änderung läuft über den <code>_version</code>-View und
+<code>pgvscommit</code>. Das erzwingt die Datenbank, nicht nur das Plugin.</p>
+<p><code>pgvsinit</code>, <code>pgvsalter</code> und <code>pgvsdrop</code> darf
+nur der Besitzer der Tabelle (oder ein Mitglied von <code>versions</code>)
+ausführen. <code>pgvsinit</code> übergibt die Tabelle und ihre Sequenzen dabei an
+die Rolle <code>versions</code>. Fehlt <code>versions</code> das CREATE-Recht im
+Schema der Tabelle, nennt <code>pgvsinit</code> den nötigen GRANT-Befehl.</p>
+<p>Für das <a href="#incremental">inkrementelle Update</a> brauchen Bearbeiter
+keine zusätzlichen Rechte.</p>
 
-<P>
-<CODE>
-select * from versions.pgvsmerge('&#60;schema&#62;.&#60;tabellenname&#62;',<_record-id_>,'<_Benutzername_>');
-</CODE>
+<h3 id="tabellen">2.6 Anforderungen an versionierte Tabellen</h3>
+<ul>
+<li>Ein Primärschlüssel auf <b>einer Ganzzahl-Spalte</b> (smallint, integer, bigint),
+die aus einer Sequenz gefüllt wird: <code>serial</code>, <code>bigserial</code>,
+Identity (<code>GENERATED … AS IDENTITY</code>) oder <code>DEFAULT nextval(…)</code>.</li>
+<li>Keiner der folgenden Spaltennamen, da pgvs sie selbst verwendet:
+<code>version_log_id, action, project, systime, revision, logmsg, commit,
+base_revision, rev_to, rownum, start_time, end_time</code>.</li>
+<li>Nur Tabellen, keine Views.</li>
+</ul>
+<p>Beim Import von Daten (z.&nbsp;B. aus GeoPackage oder Shapefile) entsteht oft
+ein Primärschlüssel ohne Sequenz oder gar keiner. Das Plugin erkennt das beim
+Versionieren, nennt den Grund und bietet an, den passenden SQL-Befehl direkt
+auszuführen (siehe <a href="#init">4.1</a>). Von Hand sieht das so aus:</p>
+<pre>-- Primärschlüssel ohne Sequenz (z. B. importiertes "fid")
+ALTER TABLE public.gebaeude ALTER COLUMN fid ADD GENERATED BY DEFAULT AS IDENTITY;
+SELECT setval(pg_get_serial_sequence('public.gebaeude', 'fid'), max(fid)) FROM public.gebaeude;
 
-<A NAME="toc214"></A>
-<H3>2.1.4 pgvsdrop</H3>
+-- gar kein Primärschlüssel
+ALTER TABLE public.gebaeude ADD COLUMN pgvs_id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY;</pre>
 
-<P>
-Die Versionierung für eine bestimmten Tabelle zu entfernen, geht mit dem Befehl: <CODE>select * from versions.pgvsdrop('&#60;tabellenname&#62;');</CODE>
+<h3 id="web">2.7 Webanwendungen mit gemeinsamem Datenbank-Login</h3>
+<p>pgvs erkennt den Bearbeiter am Datenbank-Login (<code>session_user</code>).
+Webanwendungen (z.&nbsp;B. QGIS Server, QWC2 oder OGIPP) verbinden sich oft mit
+einem einzigen Login für alle Benutzer. Damit pgvs die Bearbeiter trotzdem
+unterscheidet, wird dieser Login Mitglied von <code>pgvs_proxy</code> und setzt
+pro Sitzung oder Transaktion den echten Benutzer:</p>
+<pre>GRANT pgvs_proxy TO webapp;
 
-<P>
-Damit werden alle Versionierungseinträge aus der PostGIS-Tabelle entfernt. Sie können nur die Versionierung von einer Tabelle löschen, wenn alle Änderungen aller Nutzer committet sind.
+-- in der Webanwendung, pro Anfrage
+SET LOCAL pgvs.editor = 'anna';</pre>
+<p>Für alle anderen Rollen wird <code>pgvs.editor</code> ignoriert. Die aktuell
+geltende Identität liefert <code>SELECT versions.pgvs_user();</code>.</p>
 
-<P>
-Dabei müssen Sie keine Sorge haben, denn der Befehl <CODE>pgvsdrop('&#60;tabellenname&#62;');</CODE> entfernt nur das Versionierungssystem. Die Master PostGIS-Tabelle mit allen ehemaligen Veränderungen (committs) existiert natürlich weiterhin.
+<!-- ================================================================== -->
+<h2 id="funktionen">3. Datenbank-Funktionen</h2>
+<p>Alle Funktionen liegen im Schema <code>versions</code>. Tabellen werden als
+<code>'schema.tabelle'</code> angegeben; Namen mit Sonderzeichen oder
+Grossbuchstaben in Anführungszeichen: <code>'"Mein Schema"."Meine Tabelle"'</code>.</p>
 
-<A NAME="toc215"></A>
-<H3>2.1.5 pgvsrevert</H3>
-
-Die pgvsrevert Funktion bietet die Möglichkeit, alle bis dato noch nicht committeten Änderungen zu entfernen und Ihre Daten auf die HEAD-Revision zurückzubringen. Die Revisionsnummer der HEAD-Revision wird dabei zurückgegeben.
-
-<P>
-<CODE>
-select * from versions.pgvsrevert('&#60;tabellenname&#62;');
-</CODE>
-
-<A NAME="toc216"></A>
-<H3>2.1.6 pgvsrevision</H3>
-
-Die pgvsrevision Funktion gibt die installierte Revison von pgvs zurück.
-
-<P>
-<CODE>
-select * from versions.pgvsrevision();
-</CODE>
-
-<A NAME="toc217"></A>
-<H3>2.1.7 pgvslogview</H3>
-
-Die pgvslogview Funktion gibt alle Protokolle einer bestimmten, versionierten Tabelle zurück:
-
-<P>
-<CODE>
-select * from versions.pgpslogview ('&#60;tabellenname&#62;');
-</CODE>
-
-<A NAME="toc218"></A>
-<H3>2.1.8 pgvsrollback</H3>
-
-Die pgvsrollback Funktion bringt eine Revision wieder zurück auf die HEAD Revision:
-
-<P>
-<CODE>
-  select * from versions.pgvsrollback('&#60;tabellenname&#62;',
-  revision integer);
-</CODE>
-
-<P>
-Diese Funktion arbeitet zuverlässig ab der pgvs db-Version 1.8.4 und der QGIS-Plugin Version 2.0.2. Falls es vorherige Revisionen eines Layers gibt,  sind diese nicht für einen Rollback bereit.
-
-<A NAME="toc219"></A>
-<H3>2.1.9 pgvsincrementalupdate</H3>
-
-Die Funktion <CODE>pgvsincrementalupdate</CODE> bietet die Möglichkeit, 
-einen neuen Layer, mit exakt gleicher Struktur, mit dem HEAD der Versioinierung 
-zu vergleichen und dann die Änderungen in die Versionierung zu spielen.
-
-Es werden letztendlich dann nur noch die Unterschiede mit dem Repository abgeglichen.
-
-<P>
-<CODE>
-select * from versions.pgvsincrementalupdate ('&#60;import_table_name&#62;', '&#60;versioned_table_name&#62;');
-</CODE>
-
-<A NAME="toc216"></A>
-
-<A NAME="toc3"></A>
-<H1>3. Umsetzung als PgVersion Plugin in QGIS</H1>
-
-Um das Arbeiten mit den pgvs-Funktionen zu erleichtern, sind diese als QGIS Plugin PgVersion für QGIS 3.x und PostGIS 2.x umgesetzt. Die damit zur Verfügung stehende Funktionalität umfasst folgende Arbeitsschritte:
-
-<A NAME="toc31></A>
-<H2>3.1 Verbindung zur Datenbank </H2>
-
-Starten Sie QGIS und erstellen Sie über „PostGIS Layer hinzufügen“ eine Verbindung zur Datenbank <CODE>historisierung</CODE> her. Laden Sie nun einen Layer, den Sie zur Versionierung vorsehen wollen, z.B. aus dem public Schema, in Ihr QGIS Projekt.
-
-<A NAME="toc32"></A>
-<H2>3.2 Layer mit dem Versionierungssystem versehen <img src="image_de/Layer_versioned_System_Icon_de.png" alt="Layer_versioned_System_Icon_de"></H2>
-
-Mit dieser Option starten Sie die Versionierung für einen PostGIS-Layer. Sie haben dies einmal zu tun für jeden Layer, der in die Versionierung integriert werden soll. Wählen Sie den Layer im Layerfenster aus und klicken Sie auf das Icon „Die Ebene zur Versionierung vorbereiten“ und das Versionierungssystem wird für diesen initialisiert.
-
-<figure>
-  <img src="image_de/Version_Environment_de.png" alt="Version_Environment_de">
-  <figcaption>Abbildung 8: Erstellen der Versionsumgebung.</figcaption>
-</figure>
-
-<P>
-Nachdem Sie diesen Schritt bestätigt haben, öffnet sich ein weiteres Fenster, welches die Initialisierung bestätigt und Sie darauf hinweist, bei Bedarf die Benutzerrechte für den View anzupassen und den Layer für die weitere Bearbeitung über die Funktionalität des QGIS pgversion Plugins „Laden des versionierten Layers“ zu laden.
-
-<figure>
-  <img src="image_de/Initialisation_success_de.png" alt="Initialisation_success_de">
-  <figcaption>Abbildung 9: Die Initialisierung war erfolgreich!</figcaption>
-</figure>
-
-<P>
-Bestätigen Sie auch diese Meldung, indem Sie auf OK klicken. Der Layer wird nun aus dem Layerfenster entfernt. Die in Kapitel 1 beschriebenen Rechte wurden dem neu versionierten Layer als DEFAULT PRIVILEGES über die Gruppenrolle versions zugewiesen.
-
-<P>
-Um mit dem versionierten Layer arbeiten zu können, müssen Sie diesen nun erneut über die Plugin-Tools laden. Je nach Rechten kann jeder Benutzer Tabellen versionieren. Wir empfehlen aber, dies der Administration der Datenbank zu überlassen.
-
-<A NAME="toc33"></A>
-<H2>3.3 Laden des versionierten Layers <img src="image_de/Loading_versioned_Layer_Icon_de.png" alt="Loading_versioned_Layer_Icon_de"></H2>
-
-Jetzt können Sie über das Icon „Laden des versionierten Layers“ den entsprechenden View laden.
-
-<figure>
-  <img src="image_de/Versioned_system_de.png" alt="Versioned_system_de">
-  <figcaption>Abbildung 10: PostGIS Versionierungs-System.</figcaption>
-</figure>
-
-<P>
-Wählen Sie Ihre Datenbankverbindung. Sie sehen dann die angeschlossenen Benutzer und können den versionierten Layer aus einer Liste auswählen, in  QGIS laden und mit der Bearbeitung beginnen. Wenn ein versionierter Layer bereits in QGIS geladen ist, bekommen Sie eine entsprechende Meldung angezeigt.
-
-<A NAME="toc34"></A>
-<H2>3.4 Änderungen übergeben <img src="image_de/Commit_Changes_de.png" alt="Commit_Changes_de"></H2>
-
-Wenn Sie Ihre Bearbeitung abgeschlossen haben, können Sie Ihre Änderungen an die Datenbank übermitteln (committen). Speichern Sie dazu als erstes die Änderungen ab. Der Layer wird dann im Layerfenster mit einem (modified) Vermerk ergänzt.
-
-<P>
-Klicken Sie nun auf das Icon „Änderungen übergeben“. Wenn keine Konflikte zwischen Ihren Änderungen und den Änderungen eines anderen Benutzers für die bearbeiteten Objekte erkannt wurden, öffnet sich ein Dialog, in den Sie eine Log-Nachricht eingeben müssen.
-
-<figure>
-  <img src="image_de/Description_of_modification_de.png" alt="Description_of_modification_de">
-  <figcaption>Abbildung 11: Änderungsbeschreibung.</figcaption>
-</figure>
-
-<P>
-Wenn Sie keine Nachricht eintragen, wird die unten stehende, letzte Commit-Nachricht verwendet. Es ist also nicht möglich, einen Commit ohne Commit-Nachricht durchzuführen. Bestätigen Sie diesen Dialog danach mit OK. Über das Icon „Logs anzeigen“ können Sie sich die Log-Informationen der letzten Commits anschauen.
-
-<P>
-Für den Fall, dass ein anderer Anwender ein oder mehrere Objekte, die Sie auch bearbeitet haben, geändert hat, öffnet sich ein neues Fenster, welches die Konflikte mit den anderen Änderungen anzeigt und Möglichkeit bietet, sich für die eine oder andere Version zu entscheiden.
-
-
-<table>
-  <tr>
-    <td>
-      <figure>
-        <img src="image_de/Changes_user01_de.png" alt="Changes_user01_de">
-        <figcaption>Abbildung 12: Anpassungen Nutzer 1.</figcaption>
-      </figure>
-    </td>
-    <td>
-      <figure>
-        <img src="image_de/Canges_user02_de.png" alt="Canges_user02_de">
-        <figcaption>Abbildung 13: Anpassungen Nutzer 2.</figcaption>
-      </figure>
-    </td>
-  </tr>
+<table border="1" cellpadding="4" cellspacing="0">
+<tr><th>Funktion</th><th>Wirkung</th></tr>
+<tr><td><code>pgvsinit('s.t')</code></td><td>Stellt eine Tabelle unter Versionierung.
+Revision 0 ist der aktuelle Inhalt.</td></tr>
+<tr><td><code>pgvscommit('s.t', 'Nachricht')</code></td><td>Übergibt die eigenen Änderungen als
+neue Revision. Gibt bei Konflikten die Konflikte zurück und übergibt dann nichts.</td></tr>
+<tr><td><code>pgvscheck('s.t')</code></td><td>Listet die Konflikte der eigenen Änderungen.</td></tr>
+<tr><td><code>pgvsmerge('s.t', schluessel, 'benutzer')</code></td><td>Löst einen Konflikt:
+<i>benutzer</i> = Sie selbst → Ihre Fassung gilt; anderer Benutzer → Ihre Änderung
+dieses Objekts wird verworfen.</td></tr>
+<tr><td><code>pgvsrevert('s.t')</code></td><td>Verwirft die eigenen, nicht übergebenen
+Änderungen und gibt die HEAD-Revision zurück.</td></tr>
+<tr><td><code>pgvslogview('s.t')</code></td><td>Liste der Commits (Revision, Zeit, Nachricht, Benutzer).</td></tr>
+<tr><td><code>pgvscheckout(NULL::s.t, rev)</code></td><td>Inhalt der Tabelle in Revision <i>rev</i>.
+Optional mit einer Bedingung als drittem Argument, z.&nbsp;B. <code>'v.id &lt; 100'</code>.</td></tr>
+<tr><td><code>pgvsrollback('s.t', rev)</code></td><td>Macht den Stand von Revision <i>rev</i> zum
+neuen HEAD, als neue Revision. Die Historie bleibt vollständig erhalten.</td></tr>
+<tr><td><code>pgvsalter('s.t', 'Aktion')</code></td><td>Ändert die Struktur der Tabelle und
+behält die Historie (siehe <a href="#alter">4.10</a>).</td></tr>
+<tr><td><code>pgvsincrementalupdate('neu', 's.t')</code></td><td>Übernimmt die Unterschiede einer
+anderen Tabelle als eigene, nicht übergebene Änderungen (siehe <a href="#incremental">4.8</a>).</td></tr>
+<tr><td><code>pgvsdrop('s.t')</code></td><td>Entfernt die Versionierung. Die Tabelle bleibt
+erhalten. Wird abgelehnt, solange jemand nicht übergebene Änderungen hat.</td></tr>
+<tr><td><code>pgvsrevision()</code></td><td>Installierte pgvs-Revision.</td></tr>
+<tr><td><code>pgvs_user()</code></td><td>Identität, unter der Ihre Änderungen erfasst werden.</td></tr>
 </table>
 
-<P>
-Um die Konflikt-Varianten der Benutzer eines Objekts aus der Tabelle unter der Karte zu markieren, wählen Sie die Zeile und damit die Objektvariante eines Benutzers aus. Diese wird dann in blau hervorgehoben.
+<p>Beispiele:</p>
+<pre>SELECT versions.pgvsinit('public.gebaeude');
+UPDATE public.gebaeude_version SET art = 'Wohnhaus' WHERE id = 42;
+SELECT * FROM versions.pgvscommit('public.gebaeude', 'Gebäudeart korrigiert');
+SELECT * FROM versions.pgvslogview('public.gebaeude');
+SELECT * FROM versions.pgvscheckout(NULL::public.gebaeude, 3);</pre>
 
-<figure>
-  <img src="image_de/Candidates_Conflicts_de.png" alt="Candidates_Conflicts_de">
-  <figcaption>Abbildung 14: Kandidatenliste bei Konflikten.</figcaption>
-</figure>
-
-<P>
-Für die Bereinigung von Konflikten haben Sie zwei Möglichkeiten.
-
-<P>
-  <ul>
-    <li>Sie können die „Konflikt“-Kandidaten nacheinander abarbeiten und individuell entscheiden, welcher Kandidat übernommen werden soll.
-    <li>Sie wählen aus, dass alle commits eines Benutzers übernommen werden sollen.
-  </ul>
-
-
-<A NAME="toc35"></A>
-<H2>3.5	Auf die HEAD Revision zurücksetzen <img src="image_de/Head_Revision_Resetting_Icon_de.png" alt="Head_Revision_Resetting_Icon_de"></H2>
-
-Wenn Sie eine gespeicherte, aber noch nicht committete Änderung entfernen wollen, bedeutet es, dass Sie die Ansicht zurück in die HEAD-Revision versetzen müssen, also auf die Version, die Sie zu Beginn der Arbeit ausgecheckt haben.
-
-<P>
-In diesem Fall werden alle Änderungen entfernt, die bis dahin durchgeführt haben. Um diese Funktion zu nutzen, wählen Sie den entsprechenden Layer aus und klicken auf das Icon „Auf die HEAD Revision zurücksetzen“.
-
-
-<A NAME="toc36"></A>
-<H2>3.6	Unterschiede anzeigen <img src="image_de/Show_Changes_Icon_de.png" alt="Show_Changes_Icon_de"></H2>
-
-<figure>
-  <img src="image_de/Differents_in_Database_HEAD_de.png" alt="Differents_in_Database_HEAD_de">
-  <figcaption>Abbildung 15: Unterschied lokale Anpassung und HEAD der Datenbank.</figcaption>
-</figure>
-
-Wenn Sie eine gespeicherte, aber noch nicht committete Änderung mit der aktuellen HEAD-Revision in der Datenbank vergleichen möchten, können Sie dies mit dem Icon „Unterschiede zur HEAD Revision“ erreichen – siehe auch Kapitel 3.7.
-
-<P>
-Dabei wird ein Differenz-Layer für den gewählten Kartenausschnitt erstellt, der Ihnen mit einer grünen Linie zeigt, welche Geometrien hinzugefügt wurden und mit einer roten Linie, welche Geometrien entfernt wurden. Die Differenz-Layer sind Memory-Layer und können problemlos wieder aus dem Layerfenster gelöscht, wenn Sie sie nicht mehr brauchen.
-
-<P>
-Wenn Sie die Änderungen in der Attributtabelle vergleichen möchten, ist dies auch möglich, indem Sie mit dem QGIS Werkzeug „Objekte abfragen“ und dem Modus „Von oben nach unten“ auf das Objekt klicken. Dann werden Ihnen als Abfrageergebnisse die Attribute angezeigt, um sie visuell zu vergleichen.
-
-<A NAME="toc37"></A>
-<H2>3.7	Logs anzeigen <img src="image_de/Show_Logs_Icon_de.png" alt="Show_Logs_Icon_de"></H2>
-
-Der Logview Dialog gibt Ihnen die Möglichkeit, einen Überblick über die Änderungen eines einzelnen Layers zu erhalten. Sie sind damit auch in der Lage zurückzukehren zu einer bestimmten Revision oder einer Markierung. Der Rollback wird dann in QGIS geladen und angezeigt.
-
-<figure>
-  <img src="image_de/Show_Revision_Logs_de.png" alt="Show_Revision_Logs_de">
-  <figcaption>Abbildung 16: Revision-Logs anzeigen und darstellen.</figcaption>
-</figure>
-
-<P>
-Mögliche Vorgehensweisen sind:
-
-<P>
+<p>Für jede versionierte Tabelle <code>s.t</code> legt pgvs an:</p>
 <ul>
-  <li>Sie wählen eine Revision aus und klicken dann auf den Knopf „Ausgewählte Revision auschecken“, um diese in QGIS anzuzeigen.
-  <li>Wenn Sie eine gespeicherte, aber noch nicht committete Änderung mit der aktuellen HEAD-Revision in der Datenbank vergleichen möchten – siehe auch Kapitel 3.6, können Sie dies mit dem Icon „Unterschiede zur HEAD Revision“ erreichen.
-  <li>Sie wählen eine Revision aus und klicken dann auf den Knopf „Auf die ausgewählte Revision zurücksetzen“, um diese zur aktuellen Version (HEAD) zu machen. Davor erzeugte Revisionen bleiben dabei erhalten.
-  <li>Sie wählen eine Revision aus und klicken auf die rechte Maustaste, um die Revision zu markieren und als „Tag“ abzulegen. Im Bild als Beispiel „Abschluss Phase 1 am 28.3.2017“. Diese können Sie nun bei Bedarf auswählen, auschecken und sich in QGIS anschauen.
+<li><code>s.t_version</code> – der Arbeits-View (HEAD plus eigene Änderungen). Spalten-Defaults
+der Tabelle gelten auch hier, neue Objekte erhalten ihren Schlüssel automatisch.</li>
+<li><code>s.t_version_time</code> – alle übergebenen Stände mit <code>start_time</code>
+und <code>end_time</code> (siehe <a href="#zeit">4.12</a>).</li>
+<li><code>versions.s_t_version_log</code> – die Log-Tabelle mit Historie und offenen Änderungen.</li>
 </ul>
 
-<figure>
-  <img src="image_de/Set_Tags_de.png" alt="Set_Tags_de">
-  <figcaption>Abbildung 17: Markierungen (Tags) setzen.</figcaption>
-</figure>
+<!-- ================================================================== -->
+<h2 id="plugin">4. Arbeiten mit dem Plugin in QGIS</h2>
+<p>Nach dem Aktivieren des Plugins stehen die Werkzeuge in der Werkzeugleiste und
+im Menü „Datenbank“ → „PG Version“ zur Verfügung.</p>
+<p><img src="image_de/PgVersion_Toolbar_de.png"><br>
+<i>Abbildung 5: PG-Version-Werkzeugleiste.</i></p>
+<p><img src="image_de/PgVersion_Integration_de.png"><br>
+<i>Abbildung 6: PG Version im Menü „Datenbank“.</i></p>
+<p>Das Plugin unterstützt alle PostgreSQL-Verbindungen von QGIS, auch
+Verbindungen über einen <code>pg_service</code> und über eine
+QGIS-Authentifizierungskonfiguration. Fehlen Zugangsdaten, fragt es wie QGIS
+danach.</p>
 
-<A NAME="toc38"></A>
+<h3 id="init">4.1 Layer versionieren <img src="image_de/Layer_versioned_System_Icon_de.png"></h3>
+<p>Laden Sie den Layer der Tabelle in QGIS, wählen Sie ihn aus und klicken Sie auf
+„Die Ebene zur Versionierung vorbereiten“. Nach der Bestätigung wird die Versionierung
+eingerichtet und der Layer aus dem Projekt entfernt. Laden Sie danach den
+versionierten Layer (siehe <a href="#laden">4.2</a>).</p>
+<p><img src="image_de/Version_Environment_de.png"><br>
+<i>Abbildung 7: Versionsumgebung erstellen.</i></p>
+<p><img src="image_de/Initialisation_success_de.png"><br>
+<i>Abbildung 8: Die Initialisierung war erfolgreich.</i></p>
+<p>Erfüllt die Tabelle die <a href="#tabellen">Anforderungen</a> nicht, nennt das
+Plugin den Grund. Fehlt der Primärschlüssel oder hat er keine Sequenz, zeigt es
+den passenden SQL-Befehl und fragt, ob er gleich ausgeführt werden soll. Mit „Ja“
+wird der Befehl ausgeführt und die Versionierung direkt eingerichtet. Dafür sind
+die Rechte des Tabellenbesitzers nötig.</p>
+<p>Wir empfehlen, das Versionieren dem Datenbank-Administrator zu überlassen.</p>
 
-<H2>3.8	Löschen ausgewählter Objekte direkt in der Datenbank <img src="image_de/Delete_selected_objects_in_DB_Icon_de.png" alt="Delete_selected_objects_in_DB_Icon_de"></H2>
+<h3 id="laden">4.2 Versionierten Layer laden <img src="image_de/Loading_versioned_Layer_Icon_de.png"></h3>
+<p>Wählen Sie im Dialog „Versionierte Ebene laden“ Ihre Datenbankverbindung. Sie
+sehen den angemeldeten Benutzer und die versionierten Tabellen. Wählen Sie eine oder
+mehrere aus und bestätigen Sie mit OK. Geladen wird der <code>_version</code>-View.
+Zugangsdaten aus einer Authentifizierungskonfiguration bleiben dabei im
+Projekt als Verweis gespeichert, nicht als Passwort.</p>
+<p><img src="image_de/Versioned_system_de.png"><br>
+<i>Abbildung 9: Versionierten Layer auswählen.</i></p>
+<p>Ein versionierter Layer kann auch direkt über „PostGIS-Layer hinzufügen“
+geladen werden: Wählen Sie dort den View <code>&lt;tabelle&gt;_version</code>.</p>
 
-Diese Funktionalität ermöglicht es, zuvor in QGIS ausgewählte Objekte eines versionierten Layers direkt auf der Datenbank zu löschen. Die QGIS eigene Funktion zum Löschen von ausgewählten Objekten hat sich als sehr langsam herausgestellt, daher wurde diese Funktionalität an dieser Stelle zusätzlich integriert. Sie kann aber nur verwendet werden, wenn der Anwender die entsprechenden Rechte auf der Datenbank besitzt.
+<h3 id="commit">4.3 Bearbeiten und Änderungen übergeben <img src="image_de/Commit_Changes_de.png"></h3>
+<p>Bearbeiten Sie den Layer wie jeden anderen Layer und speichern Sie die
+Änderungen. Der Layername erhält den Zusatz <b>(modified)</b>: Ihre Änderungen
+sind gespeichert, aber nur für Sie sichtbar.</p>
+<p>Klicken Sie auf „Änderungen übergeben“. Gibt es keine Konflikte, fragt ein
+Dialog nach einer Commit-Nachricht. Die zuletzt verwendeten Nachrichten stehen
+zur Auswahl. Nach OK sind Ihre Änderungen als neue Revision für alle sichtbar,
+und der Zusatz (modified) verschwindet.</p>
+<p><img src="image_de/Description_of_modification_de.png"><br>
+<i>Abbildung 10: Commit-Nachricht.</i></p>
 
-<figure>
-  <img src="image_de/Delete_in_DB_de.png" alt="Delete_in_DB_de">
-  <figcaption>Abbildung 18: Löschen direkt in der Datenbank.</figcaption>
-</figure>
-
-<A NAME="toc39"></A>
-<H2>3.9 Versionierung der Ebene löschen <img src="image_de/Delete_selected_objects_in_DB_Icon_de.png" alt="Delete_selected_objects_in_DB_Icon_de"></H2>
-
-Diese Funktionalität ist genau wie das direkte Löschen in der Datenbank nicht direkt über die Werkzeugleiste erreichbar. Das Löschen der Versionierung eines Layers löscht nicht den Layer selbst.
-
-<P>
-Es geht dabei „nur“ um die Versionierungsumgebung des Layers. Dies ist in dem Moment notwendig, wenn Sie das Modell der Layers ändern wollen, z.B. eine neue Attributspalte hinzufügen oder keine Versionierung mehr für den Layer nutzen wollen.
-
-<P>
-Aktivieren Sie den entsprechenden Layer und klicken auf "Versionierung des Layer löschen“ im Menü.
-
-<A NAME="toc4"></A>
-<H1>4. Tipps für die Praxis</H1>
-
-An dieser Stelle soll anhand praktischer Tipps der Einstieg in das Arbeiten mit dem Plugin erleichtert werden. Wir gehen dabei davon aus, dass die entsprechenden Layer bereits historisiert sind.
-<!--
-In den Hintergrund kann für die Orientierung folgender WMS Dienst in QGIS geladen:
-<a href="https://sg.geodatenzentrum.de/wms_webatlasde_grau__5729bf83-84c2-bb73-39c0-6dc02cfa13d6?">https://sg.geodatenzentrum.de/wms_webatlasde_grau__5729bf83-84c2-bb73-39c0-6dc02cfa13d6?</a>
--->
-
-<A NAME="toc41"></A>
-<H2>4.1 Grundsätzliche Einstellungen in QGIS</H2>
-
+<h3 id="konflikte">4.4 Konflikte lösen</h3>
+<p>Hat ein anderer Bearbeiter ein Objekt übergeben, nachdem Sie mit dessen
+Bearbeitung begonnen haben, öffnet sich statt des Commit-Dialogs das
+Konfliktfenster. Es zeigt die betroffenen Objekte in der Karte und alle
+Fassungen in einer Tabelle. Ein Klick auf eine Tabellenzeile hebt diese Fassung
+in der Karte blau hervor.</p>
+<p><img src="image_de/changes_user01_user02_de.png"><br>
+<i>Abbildung 11: Konflikt zwischen zwei Bearbeitern.</i></p>
+<p><img src="image_de/Candidates_Conflicts_de.png"><br>
+<i>Abbildung 12: Auswahl der Fassung.</i></p>
+<p>Über die Auswahlliste entscheiden Sie:</p>
 <ul>
-  <li>Stellen Sie unter Einstellungen→Optionen→Datenquellen folgendes ein:
-      <ul>
-        <li>Attributtabellenverhalten = Sichtbare Objekte der Karte anzeigen
-        <li>Attributtabellenzeilencache = ~ 200000 (je nach maximaler Anzahl der Objekte in Ihren Layern)
-      </ul>
-  <li>Stellen Sie im Menü Einstellungen→Optionen→Darstellung folgendes ein:
-    <ul>
-      <li>Deaktivieren Sie „Normalerweise werden alle neuen Layer angezeigt“
-      <li>Aktivieren Sie „Darstellungscache benutzen“
-      <li>Aktivieren Sie „Layer mit vielen CPU-Kernen parallel zeichnen“ und geben Sie eine Anzahl der maximal zu nutzenden Kerne an.
-    </ul>
-  <li>Stellen Sie im Menü Einstellungen→Optionen→Digitalisierung ein:
-    <ul>
-      <li>Aktivieren Sie „Fangoptionsdialog in einem Dockfenster anzeigen“. Nach einem einmaligen QGIS-Neustart können Sie dann in dem Dockfenster den Fangmodus einstellen und auch festlegen, ob topologische Funktionalität beim Digitalisieren verwendet werden soll.
-    </ul>
+<li>pro Objekt, welche Fassung gilt (Eintrag „Objekt – Benutzer – Zeit“), oder</li>
+<li>für alle Konflikte auf einmal, dass die Fassungen eines Benutzers gelten
+(„Commit all changes of – Benutzer“).</li>
+</ul>
+<p>Klicken Sie auf „Konflikt lösen“. Sind alle Konflikte gelöst, schliesst sich das
+Fenster und der Commit-Dialog erscheint.</p>
+
+<h3 id="revert">4.5 Auf die HEAD-Revision zurücksetzen <img src="image_de/Head_Revision_Resetting_Icon_de.png"></h3>
+<p>„Auf die HEAD Revision zurücksetzen“ verwirft alle Ihre gespeicherten, aber noch nicht übergebenen Änderungen des
+ausgewählten Layers. Die Änderungen anderer Bearbeiter sind davon nicht betroffen.</p>
+
+<h3 id="diff">4.6 Unterschiede anzeigen <img src="image_de/Show_Changes_Icon_de.png"></h3>
+<p>„Unterschiede anzeigen“ erstellt einen temporären Layer mit Ihren noch nicht übergebenen Änderungen
+gegenüber HEAD. Die Spalte <code>action</code> unterscheidet den neuen Stand
+(<code>insert</code>) vom bisherigen (<code>delete</code>), beide werden farblich
+unterschieden dargestellt. Der Layer kann jederzeit wieder entfernt werden.</p>
+<p><img src="image_de/Differents_in_Database_HEAD_de.png"><br>
+<i>Abbildung 13: Eigene Änderungen gegenüber HEAD.</i></p>
+
+<h3 id="log">4.7 Logs, Auschecken, Tags und Rollback <img src="image_de/Show_Logs_Icon_de.png"></h3>
+<p>„Logs anzeigen“ öffnet den Log-Dialog mit allen Commits des Layers. Von hier aus können Sie:</p>
+<ul>
+<li><b>eine Revision auschecken:</b> Revision wählen, „Ausgewählte Revision
+auschecken“. Der Stand wird als zusätzlicher, schreibgeschützter Layer geladen.</li>
+<li><b>einen Tag setzen:</b> Rechtsklick auf eine Revision. Jede Revision kann einen
+Tag erhalten. Tags lassen sich über die Auswahlliste direkt auschecken.
+Strukturänderungen mit <code>pgvsalter</code> erscheinen ebenfalls als Tag.</li>
+<li><b>zurückkehren (Rollback):</b> Revision wählen, „Auf die ausgewählte Revision
+zurücksetzen“. Der Stand dieser Revision wird als neue Revision zum HEAD; die
+dazwischen liegenden Revisionen bleiben erhalten. Vorher müssen Ihre eigenen
+Änderungen übergeben oder verworfen sein.</li>
+<li><b>Unterschiede anzeigen</b> wie in <a href="#diff">4.6</a>.</li>
+</ul>
+<p><img src="image_de/Show_Revision_Logs_de.png"><br>
+<i>Abbildung 14: Log-Dialog.</i></p>
+<p><img src="image_de/Set_Tags_de.png"><br>
+<i>Abbildung 15: Tag setzen.</i></p>
+
+<h3 id="incremental">4.8 Inkrementelles Update</h3>
+<p>Bringt einen versionierten Layer auf den Stand eines anderen Layers, z.&nbsp;B.
+einer neuen Lieferung als GeoPackage oder Shapefile. Übernommen werden nur die
+Unterschiede: verschwundene und geänderte Objekte werden archiviert, geänderte
+und neue Objekte eingefügt. Unveränderte Objekte bleiben unberührt.</p>
+<ol>
+<li>Wählen Sie den versionierten Layer aus und klicken Sie auf „Inkrementelle Aktualisierung der Ebene“.</li>
+<li>Wählen Sie den Layer mit dem neuen Stand und klicken Sie auf „Anwenden“.</li>
+<li>Prüfen Sie das Ergebnis (z.&nbsp;B. mit „Unterschiede anzeigen“) und übergeben
+Sie es wie gewohnt mit „Änderungen übergeben“.</li>
+</ol>
+<p>Der neue Layer muss alle Attributspalten des versionierten Layers enthalten
+(ausser dem Primärschlüssel); fehlende Spalten nennt das Plugin vor dem Import.
+Liegt er in einem anderen Koordinatensystem, wird er umgerechnet. Layer aus einer
+anderen Quelle werden zuerst in eine temporäre Tabelle der Datenbank übertragen.</p>
+<p>Ein Fortschrittsbalken zeigt den Import und danach den Abgleich in der
+Datenbank. QGIS bleibt währenddessen bedienbar. „Schließen“ bricht den Vorgang in
+jeder Phase ab, ohne etwas zu ändern.</p>
+
+<h3 id="delete">4.9 Löschen direkt in der Datenbank <img src="image_de/Delete_selected_objects_in_DB_Icon_de.png"></h3>
+<p>Löscht die ausgewählten Objekte eines versionierten Layers im Bearbeitungsmodus
+direkt in der Datenbank. Bei vielen Objekten ist das deutlich schneller als das
+QGIS-Werkzeug „Ausgewähltes löschen“. Die Löschung ist wie jede andere Änderung
+zunächst nur für Sie sichtbar und wird mit dem nächsten Commit übergeben.</p>
+<p><img src="image_de/Delete_in_DB_de.png"><br>
+<i>Abbildung 16: Löschen direkt in der Datenbank.</i></p>
+
+<h3 id="alter">4.10 Tabellenstruktur ändern</h3>
+<p>Die Struktur einer versionierten Tabelle wird mit <code>pgvsalter</code>
+geändert, nicht mit einem direkten <code>ALTER TABLE</code>. Als zweites Argument
+wird alles angegeben, was in <code>ALTER TABLE</code> nach dem Tabellennamen steht:</p>
+<pre>SELECT versions.pgvsalter('public.gebaeude', 'ADD COLUMN status text DEFAULT ''aktiv''');
+SELECT versions.pgvsalter('public.gebaeude', 'RENAME COLUMN art TO gebaeudeart');
+SELECT versions.pgvsalter('public.gebaeude', 'ALTER COLUMN geschosse TYPE integer');
+SELECT versions.pgvsalter('public.gebaeude', 'DROP COLUMN bemerkung');</pre>
+<ul>
+<li>Umbenannte Spalten behalten ihre Historie, bei Typänderungen wird die Historie umgewandelt.</li>
+<li>Neue Spalten sind in älteren Ständen leer; der aktuelle Stand übernimmt die Werte der Tabelle.</li>
+<li>Gelöschte Spalten fallen auch aus der Historie heraus.</li>
+<li>Jede Strukturänderung wird im Log als Tag vermerkt.</li>
+</ul>
+<p>Voraussetzungen: Ausführen darf nur der Besitzer der Tabelle, und niemand darf
+nicht übergebene Änderungen haben. Das Umbenennen oder Verschieben der Tabelle
+selbst ist nicht möglich. Geht etwas schief, wird nichts geändert.</p>
+
+<h3 id="drop">4.11 Versionierung entfernen <img src="image_de/Delete_Versioned_Layer_de.png"></h3>
+<p>Über „Datenbank“ → „PG Version“ → „Versionierung der Ebene löschen“. Entfernt
+werden der <code>_version</code>-View, die Zeit-View, die Log-Tabelle mit der
+gesamten Historie und die Metadaten. Die Tabelle selbst mit ihrem aktuellen
+Inhalt bleibt erhalten.</p>
+<p>Das ist nicht rückgängig zu machen. Solange irgendein Bearbeiter nicht
+übergebene Änderungen hat, wird die Versionierung nicht entfernt.</p>
+
+<h3 id="zeit">4.12 Zeitliche Darstellung</h3>
+<p>Der View <code>&lt;tabelle&gt;_version_time</code> enthält jeden übergebenen Stand
+jedes Objekts mit den Spalten <code>start_time</code> und <code>end_time</code>.
+Zu jedem Zeitpunkt ist genau ein Stand pro Objekt gültig. Laden Sie den View als
+Layer und aktivieren Sie in den Layereigenschaften unter „Zeitlich“ die
+Konfiguration „Separates Feld für Start- und Endzeit“ mit diesen beiden Spalten.
+Mit dem Zeitsteuerungs-Werkzeug von QGIS lässt sich die Entwicklung des Datenbestands
+dann abspielen.</p>
+
+<!-- ================================================================== -->
+<h2 id="tipps">5. Tipps für die Praxis</h2>
+
+<h3>5.1 Einstellungen in QGIS für grosse Layer</h3>
+<ul>
+<li>Einstellungen → Optionen → Datenquellen: Attributtabellenverhalten „Sichtbare
+Objekte der Karte anzeigen“.</li>
+<li>Einstellungen → Optionen → Darstellung: „Darstellungscache benutzen“ und
+„Layer mit vielen CPU-Kernen parallel zeichnen“ aktivieren.</li>
 </ul>
 
-<A NAME="toc42"></A>
-<H2>4.2 Historisierung eines Layers mit bigint Datentyp der ID Spalte</H2>
+<h3>5.2 Neue Objekte und der Primärschlüssel</h3>
+<p>Der Primärschlüssel neuer Objekte wird automatisch aus der Sequenz der Tabelle
+vergeben; QGIS zeigt den Vorgabewert im Formular an. Damit Bearbeiter ihn nicht
+versehentlich ändern, kann das Feld unter Layereigenschaften → Attributformular
+ausgeblendet und der Stil als Vorgabe in der Datenbank gespeichert werden. Der
+Schlüssel eines bestehenden Objekts kann nicht geändert werden.</p>
 
-Bei einigen Daten ist die ID Spalte in der Attributtabelle als „bigint“ oder „Integer64“ Datentyp angelegt. Beim Import dieser Layer nach PostGIS wird der Datentyp nicht automatisch nach „bigserial“ umgewandelt. Dies ist aber notwendig für die Versionierung, wo die Spalte per Default als „Primary-Key“ Spalte fungiert. Daher muss nach dem Import und vor der Versionierung die Umwandlung vom bigint zum bigserial Datentyp manuell erfolgen, siehe Beispiel für den Layer <CODE>bauleitplanung_nds</CODE>.
+<h3>5.3 Aktualisieren mit Kopieren und Einfügen</h3>
+<p>Objekte aus einem anderen Layer lassen sich wie gewohnt kopieren und in den
+versionierten Layer einfügen. Für umfangreiche Aktualisierungen ist das
+<a href="#incremental">inkrementelle Update</a> besser geeignet: es übernimmt nur
+die Unterschiede.</p>
 
-<P>
-Als erstes wird bei dem bestehenden Datensatz der nächst folgende Wert für die Spalte <CODE>id</CODE> ermittelt:
-
-<P>
-<CODE>SELECT MAX(id)+1 FROM "bauleitplanung_nds";</CODE>
-
-<P>
-Mit dem Ergebnis (z.B.: 44151) wird dann eine Sequenz erzeugt und der Spalte id zugewiesen, so dass diese dann in den serial Datentyp umgewandelt wird. Dazu sind folgende weitere Schritte notwendig:
-
-<P>
-<CODE>
-CREATE SEQUENCE bauleitplanung_nds_id_seq start with 44151 owned by "bauleitplanung_nds"."id";
-
-<P>
-ALTER TABLE bauleitplanung_nds ALTER COLUMN id SET DEFAULT nextval('bauleitplanung_nds_id_seq');
-
-<P>
-ALTER SEQUENCE bauleitplanung_nds_id_seq OWNED BY "bauleitplanung_nds"."id";
-</CODE>
-
-<P>
-Das PgVersion Plugin prüft bei der Initialisierung eines neuen Layers, ob der PrimaryKey Datentyp „serial“ oder „bigserial“ ist. Wenn dies nicht der Fall ist, wird der Vorgang mit einem Fehler abgebrochen.
-
-<figure>
-  <img src="image_de/DB_mistake_de.png" alt="DB_mistake_de">
-  <figcaption>Abbildung 19: Fehler bei fehlendem serial Datentyp.</figcaption>
-</figure>
-
-<A NAME="to437"></A>
-<H2>4.3 Anpassen vorhander Objektgeometrien eines Layers</H2>
-
-<ul>
-  <li>Laden Sie den historisierten Layer <CODE>grenzen_bkg</CODE> über das pgversion Plugin und den WMS Dienst WebAtlasde über das Tool WMS-Layer hinzufügen.
-  <li>Aktivieren Sie den Bearbeitungsmodus des Layers <CODE>grenzen_bkg</CODE>, zoomen Sie in einen Bereich und verscheiben Sie die Stützpunkte einer Linie.
-  <li>Speichern Sie die Änderung in QGIS ab. Der geänderte Layer bekommt nun den Zusatz (modified). Die Änderung ist aber noch nicht an die Historisierung zurückgegeben.
-  <li>Schauen Sie sich den Unterschied der beiden Versionen an, indem Sie auf das PgVersion-Tool „Unterschiede anzeigen“ klicken. Sie können nun in rot sehen, welcher Linienbereich entfernt, und in grün, welcher Linienbereich hinzugefügt wurde.
-  <li>Wählen Sie das pgversion Tool „Änderung übergeben“ aus und tragen Sie eine Änderungsbeschreibung in das Commit-Fenster ein, z.B. „Linienverlauf angepasst“. Klicken Sie dann auf „ok“. Der Zusatz (modified) verschwindet nun wieder.
-  <li>Sie können diese erste Veränderung nachvollziehen, indem Sie auf das PgVersion-Tool „Logs anzeigen“ klicken.
-</ul>
-
-<A NAME="toc44"></A>
-<H2>4.4 Anpassen vorhandener Attribute eines Layers</H2>
-
-<ul>
-  <li>Laden Sie den historisierten Layer <CODE>grenzen_bkg</CODE> über das PgVersion Plugin.
-  <li>Aktivieren Sie den Bearbeitungsmodus des Layers <CODE>grenzen_bkg</CODE>, öffnen Sie die Attributtabelle des Layers und schreiben Sie in die Spalte „bemerk“ etwas hinein.
-  <li>Speichern Sie die Änderung in QGIS ab. Der geänderte Layer bekommt nun den Zusatz (modified). Die Änderung ist aber noch nicht an die Historisierung zurückgegeben.
-  <li>Schauen Sie sich den Unterschied der beiden Versionen an, indem Sie auf das PgVersion-Tool „Unterschiede anzeigen“ klicken. Wenn Sie dann beide Versionen auswählen und diese mittels einer Abfrage im Modus Layerauswahl vergleichen, können sie die Änderungen nachvollziehen.
-  <li>Wählen Sie danach das PgVersion-Tool „Änderung übergeben“ aus und tragen Sie eine Änderungsbeschreibung in das Commit-Fenster ein, z.B. „Eintrag in Spalte bemerk“. Klicken Sie dann auf „ok“. Der Zusatz (modified) verschwindet nun wieder.
-  <li>Sie können diese Veränderung nachvollziehen, indem Sie auf das PgVersion-Tool „Logs anzeigen“ klicken.
-</ul>
-
-<A NAME="toc45"></A>
-<H2>4.5 Ein neues Objekt zu einem Layer hinzufügen</H2>
-
-<ul>
-  <li>Laden Sie den historisierten Layer <CODE>grenzen_bkg</CODE> über das PgVersion Plugin.
-  <li>Aktivieren Sie den Bearbeitungsmodus des Layers <CODE>grenzen_bkg</CODE>,zoomen Sie in einen Bereich und fügen Sie an einer beliebigen Stelle eine neue Grenzlinie hinzu.
-  <li>Speichern Sie die Änderung in QGIS ab. Der geänderte Layer bekommt nun den Zusatz (modified). Die Änderung ist aber noch nicht an die Historisierung zurückgegeben.
-  <li>Schauen Sie sich den Unterschied der beiden Versionen an, indem Sie auf das PgVersion-Tool „Unterschiede anzeigen“ klicken. Wenn Sie dann beide Versionen auswählen und diese mittels einer Abfrage im Modus Layerauswahl vergleichen, können sie die Änderungen nachvollziehen.
-  <li>Wählen Sie danach das PgVersion-Tool „Änderung übergeben“ aus und tragen Sie eine Änderungsbeschreibung in das Commit-Fenster ein, z.B. „Neue Grenze hinzugefügt“. Klicken Sie dann auf „ok“. Der Zusatz (modified) verschwindet nun wieder.
-  <li>Sie können diese Veränderung nachvollziehen, indem Sie auf das PgVersion-Tool „Logs anzeigen“ klicken.
-</ul>
-
-<A NAME="toc46"></A>
-<H2>4.6 Objekte in einem Layer löschen</H2>
-
-<ul>
-  <li>Laden Sie den historisierten Layer <CODE>windenergie</CODE> über das pgversion Plugin.
-  <li>Aktivieren Sie den Bearbeitungsmodus des Layers <CODE>windenergie</CODE>, zoomen Sie zu der Fläche mitten in der Nordsee, markieren Sie diese und löschen Sie dann. Dazu haben Sie zwei Möglichkeiten:
-    <ul>
-      <li>Die können die Fläche über das QGIS Werkzeug „Ausgewähltes löschen“ entfernen.
-      </li>Sie können das PgVersion-Tool „Direkt in der Datenbank löschen“ verwenden.
-    </ul>
-    Letzteres ist immer dann die bessere Option, wenn es sich um große Datenmengen handelt. Das kann mit dem QGIS Werkzeug ansonsten lange dauern.
-  <li>Speichern Sie die Änderung in QGIS ab. Der geänderte Layer bekommt nun den Zusatz (modified). Die Änderung ist aber noch nicht an die Historisierung zurückgegeben.
-  <li>Klicken Sie nun auf das PgVersion-Tool „Auf die Head Revision zurücksetzten“. Dadurch gehen Ihre Änderungen verloren, sie werden verworfen.
-</ul>
-
-<A NAME="toc47"></A>
-<H2>4.7 Aktuell durchgeführte Änderungen verwerfen</H2>
-
-<ul>
-  <li>Laden Sie den historisierten Layer <CODE>grenzen_bkg</CODE> über das PgVersion Plugin.
-  <li>Aktivieren Sie den Bearbeitungsmodus des Layers <CODE>grenzen_bkg</CODE>, zoomen Sie in einen Bereich und verschieben Sie die Stützpunkte einer Linie.
-  <li>Speichern Sie die Änderung in QGIS ab. Der geänderte Layer bekommt nun den Zusatz (modified). Die Änderung ist aber noch nicht an die Versionierung zurückgegeben.
-  <li>Wählen Sie das PgVersion-Tool „Änderung übergeben“ aus und tragen Sie eine Änderungsbeschreibung in das Commit-Fenster ein, z.B. „Fläche gelöscht“. Klicken Sie dann auf „ok“. Der Zusatz (modified) verschwindet nun wieder.
-  <li>Sie können diese erste Veränderung nachvollziehen, indem Sie auf das PgVersion-Tool „Logs anzeigen“ klicken.
-</ul>
-
-<A NAME="toc48"></A>
-<H2>4.8 Auf eine vorherige Revision eines Layers zurückgehen</H2>
-
-
-<ul>
-  <li>Laden Sie den historisierten Layer <CODE>grenzen_bkg</CODE> über das PgVersion Plugin.
-  <li>Klicken Sie auf das PgVersion-Tool „Logs anzeigen“ und wählen Sie nun eine Revision aus, zu der Sie den Layer zurückstellen möchten.
-  <li>Klicken Sie nun auf den Knopf „Auf die ausgewählte Revision zurücksetzen“. Die davor durchgeführten Schritte sind weiterhin historisiert. Sie haben aber den Stand des Layers auf den Stand der ausgewählten Revision zurückgestellt.
-</ul>
-
-<A NAME="toc49"></A>
-<H2>4.9 Einen Layer aus der Versionierung entfernen</H2>
-
-<ul>
-  <li>Laden Sie den historisierten Polygonlayer schiffahrt über das PgVersion Plugin.
-  <li>Wählen Sie den Layer aus und gehen Sie in das Menü Datenbank → PgVersion.
-  <li>Dort können Sie mit Werkzeug „<CODE>Versionierung der Ebene löschen</CODE>“ den Layer aus der Versionierung entfernen.
-  <li>Bitte denken Sie daran, dieser Schritt ist unwiderruflich!
-</ul>
-
-<A NAME="toc410"></A>
-<H2>4.10 Auflösen eines Konflikts bei der Bearbeitung</H2>
-
-<ul>
-  <li>Laden Sie den historisierten Polygon-Layer <CODE>schiffahrt</CODE> über das PgVersion Plugin.
-  <li>Wählen Sie den Layer aus, führen Sie eine Änderung an einem Polygon durch und speichern Sie diese lokal ab, ohne sie zu committen.
-  <li>Laden Sie nun den historisierten Polygon-Layer <CODE>schiffahrt</CODE> über das PgVersion Plugin als ein anderer Benutzer. Führen an demselben Polygon eine Änderung durch und committen Sie diese zurück in die Versionierung.
-  <li>Danach wechseln Sie wieder zum 1 Benutzer und versuchen, Ihre Änderung ebenbfalls zu committen.
-  <li>Es startet nun ein Fenster, das Ihnen ermöglicht, den Konflikt gemeinsam mit dem anderen Anwender zu lösen.
-</ul>
-
-<A NAME="toc411"></A>
-<H2>4.11 Aktualisieren mit copy/paste am QGIS Bildschirm</H2>
-
-<ul>
-  <li>Laden Sie den versionierten Datensatz schienen_version
-  <li>Laden Sie die Fortführung Entwurf_LROP_2014_Schiene.shp
-  <li>Bringen Sie beide Layer in den Bearbeitungsmodus und Ergänzen Sie dann den versionierten Datensatz mittels Copy/Paste mit den Geometrien und Attributen aus der Fortführung.
-</ul>
-
-<A NAME="toc412"></A>
-<H2>4.12 NULL Werte der Primary-Key Spalte nicht erlaubt</H2>
-
-QGIS erkennt beim Editieren das Vorhandensein einer Primary-Key Spalte und erlaubt es dann nicht, diese ohne Eintrag eines Wertes zu speichern.
-
-<figure>
-  <img src="image_de/NULL_Value_in_PrimaryKey_de.png" alt="NULL_Value_in_PrimaryKey_de">
-  <figcaption>Abbildung 20: Speichern eines Wertes mit einem Primary-Key NULL.</figcaption>
-</figure>
-
-<P>
-Es gibt 2 Möglichkeiten, damit umzugehen.
-<P>
-    <ul>
-      <li>Sie können immer irgendeinen Wert eintragen. Dieser wird beim Übergeben der Änderungen an die Versionierung überschrieben.
-      <li> Sie definieren einmalig nach der initialen Versionierung eines Layers in dem Menü Layereigenschaften → Attributformular für die Spalte „ID“ im Bereich Bedienelementtyp einstellen, dass diese Versteck wird. Danach speichern Sie den Stil als Default in der Datenbank, damit dieser immer wieder automatisch für jeden Benutzer verwendet wird.
-    </ul>
-
-<figure>
-    <img src="image_de/Save_Style_in_DB_de.png" alt="Save_Style_in_DB_de">
-      <figcaption>Abbildung 21: Speichern des Stils in der Datenbank.</figcaption>
-</figure>
+<h3>5.4 Grosse Löschungen</h3>
+<p>Für viele Objekte „Löschen direkt in der Datenbank“ verwenden (<a href="#delete">4.9</a>).</p>
 
 </body>
 </html>

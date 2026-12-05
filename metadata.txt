@@ -9,11 +9,33 @@ class_name=PgVersion
 website=
 author=Dr. Horst Duester
 email=horst.duester@kappasys.ch
-about=
+about=Versioning of PostGIS tables like a version control system: every editor works in his
+    own view of the data, commits changes as revisions and resolves conflicts with other editors.
+    Older revisions can be checked out, compared and restored, the structure of versioned tables
+    can be changed without losing the history. The database part pgvs (schema "versions") is
+    installed and upgraded from the plugin. Requires PostgreSQL 15+ with PostGIS 3.
 
 ; Optional items:
 
 changelog=
+    next release (pgvs 3.0.0)
+    - new database part pgvs 3.0 in one script sql/pgvs_install.sql (install, upgrade from 2.x
+      with history and pending edits, repeatable)
+    - commits write real UPDATE/INSERT/DELETE: foreign keys and triggers on the table behave
+      correctly (2.x deleted dependent rows via ON DELETE CASCADE)
+    - reliable conflict detection, no lost updates; commits of one table are serialised
+    - time view with exactly one valid state per object; checkout and rollback keep the history
+    - new pgvsalter: change the structure of a versioned table and keep the history
+    - new rights model with the roles pgvs_editor and pgvs_proxy; editors cannot bypass the
+      versioning; web applications can set the real editor with SET pgvs.editor
+    - plugin: QGIS 3.40 to 4.x, pg_service and QGIS authentication configurations, no passwords
+      written into projects, revision check with upgrade offer for every action
+    - plugin: init explains why a table cannot be versioned and runs the primary key fix on request
+    - plugin: incremental update with progress bar, cancel, CRS transformation and a temporary
+      import table; no CREATE rights needed for editors
+    - works with LATIN1 databases
+    - new documentation (German/English), German translation completed
+    - test suite (database and plugin in QGIS 3.40, 3.44 and 4.2) with CI
     3.6.4
     - Issue #35 fixed - pgVersion fails on tables with "GENERATED ALWAYS AS IDENTITY" primary key
     3.6.3

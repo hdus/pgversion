@@ -535,3 +535,37 @@ def test_incremental_update_transforms_crs(plugin, parcels):
     dlg.doApply()
     x = parcels.val("SELECT round(ST_XMin(geom)) FROM parzellen_version WHERE name = 'weit weg'", user='user1')
     assert x == 2650000
+
+
+# ---------------------------------------------------------------------------
+# German user interface
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def german_plugin(qgis_app, boxes, monkeypatch):
+    from qgis.PyQt.QtCore import QSettings
+    settings = QSettings()
+    old = settings.value('locale/userLocale')
+    settings.setValue('locale/userLocale', 'de_CH')
+    import pgversion
+    iface = FakeIface()
+    plg = pgversion.classFactory(iface)
+    plg.initGui()
+    yield plg
+    QgsProject.instance().removeAllMapLayers()
+    plg.unload()
+    settings.setValue('locale/userLocale', old or 'en')
+
+
+def test_german_user_interface(german_plugin, db, boxes):
+    texts = [a.text() for a in german_plugin.actionList]
+    assert 'Änderungen übergeben' in texts
+    assert 'Die Ebene zur Versionierung vorbereiten' in texts
+    assert 'Inkrementelle Aktualisierung der Ebene' in texts
+    # a message with placeholders from the new code
+    db.run("""CREATE TABLE gebaeude (fid integer PRIMARY KEY, art text, geom geometry(Point, 2056));
+              ALTER TABLE gebaeude OWNER TO admin1;""")
+    add(german_plugin, layer(db, 'admin1', table='gebaeude', key=''))
+    boxes.clear()
+    german_plugin.doInit()
+    question = [b for b in boxes if b[1] == 'Primärschlüssel'][0][2]
+    assert 'hat keine Sequenz' in question and '"public"."gebaeude"."fid"' in question
