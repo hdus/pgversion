@@ -637,3 +637,41 @@ def test_alter_rejects_table_rename_and_reserved_names(parcels):
     with pytest.raises(psycopg2.Error, match='reserved'):
         alter(parcels, 'ADD COLUMN revision int')
     assert parcels.val("SELECT to_regclass('public.parzellen')") is not None
+
+
+# ---------------------------------------------------------------------------
+# database encodings
+# ---------------------------------------------------------------------------
+def test_latin1_database_with_plugin_connection():
+    """Install and edit in a LATIN1 database through the plugin's DbObj."""
+    import sys
+    import uuid
+    from conftest import ROOT, Db, connect, create_parcels, setup_roles
+    sys.path.insert(0, ROOT)
+    from dbtools.dbtools import DbObj
+
+    name = 'pgvs_latin1_' + uuid.uuid4().hex[:6]
+    admin = connect('postgres')
+    with admin.cursor() as cur:
+        cur.execute(f"CREATE DATABASE {name} ENCODING 'LATIN1' LC_COLLATE 'C' LC_CTYPE 'C' TEMPLATE template0")
+    try:
+        plugin_db = DbObj(dbname=name)
+        plugin_db.execute('CREATE EXTENSION postgis')
+        with open(INSTALL_SQL, encoding='utf-8') as f:
+            plugin_db.execute(f.read())
+        test_db = Db(name)
+        setup_roles(test_db)
+        create_parcels(test_db)
+        test_db.run("SELECT versions.pgvsinit('public.parzellen')", user='admin1')
+        # umlauts through the plugin connection (UTF8 client, LATIN1 server)
+        plugin_db.execute("UPDATE parzellen_version SET name = 'Gebäude Süd' WHERE id = 1")
+        plugin_db.query("SELECT * FROM versions.pgvscommit('public.parzellen', 'Änderung')")
+        assert plugin_db.value('SELECT name FROM parzellen WHERE id = 1') == 'Gebäude Süd'
+        assert plugin_db.value("SELECT logmsg FROM versions.pgvslogview('public.parzellen') LIMIT 1") == \
+            'Änderung'
+        plugin_db.close()
+        test_db.close()
+    finally:
+        with admin.cursor() as cur:
+            cur.execute(f'DROP DATABASE {name} WITH (FORCE)')
+        admin.close()

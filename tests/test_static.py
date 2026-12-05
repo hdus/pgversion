@@ -41,3 +41,14 @@ def test_metadata_qgis_range():
     assert general['qgisMinimumVersion'] == '3.40'
     assert float(general['qgisMaximumVersion']) >= 4.0
     assert os.path.exists(os.path.join(ROOT, general['icon']))
+
+
+def test_sql_files_are_ascii():
+    """The scripts must run in databases with any encoding (e.g. LATIN1)."""
+    for folder in ('sql',):
+        for name in os.listdir(os.path.join(ROOT, folder)):
+            if name.endswith('.sql'):
+                with open(os.path.join(ROOT, folder, name), 'rb') as f:
+                    data = f.read()
+                bad = [i for i, b in enumerate(data) if b > 127]
+                assert bad == [], '%s has non-ASCII bytes at %s' % (name, bad[:5])

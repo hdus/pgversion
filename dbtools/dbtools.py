@@ -88,6 +88,9 @@ class DbObj:
         except psycopg2.Error as e:
             raise DbError(_message(e), getattr(e, 'pgcode', None)) from e
         self.conn.autocommit = True
+        # Python strings are unicode: talk UTF8 with the server, it converts
+        # to the database encoding (e.g. LATIN1)
+        self.conn.set_client_encoding('UTF8')
 
     # -----------------------------------------------------------------
     # statements

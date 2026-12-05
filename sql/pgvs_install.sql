@@ -1,5 +1,5 @@
 -- =====================================================================
--- pgvs — PostgreSQL Versioning System
+-- pgvs - PostgreSQL Versioning System
 -- Install AND upgrade script (idempotent)
 --
 --   * fresh database          -> installs pgvs 3.0
