@@ -23,8 +23,8 @@ jobs:
       PGHOST: localhost
       PGUSER: postgres
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: pip install pytest psycopg2-binary
@@ -32,7 +32,16 @@ jobs:
 
   plugin:
     runs-on: ubuntu-latest
-    container: qgis/qgis:release-3_40
+    strategy:
+      fail-fast: false
+      matrix:
+        qgis: ['3.40', '3.44']
+        experimental: [false]
+        include:
+          - qgis: '4.2.3'          # Qt6, informational only
+            experimental: true
+    continue-on-error: ${{ matrix.experimental }}
+    container: qgis/qgis:${{ matrix.qgis }}
     services:
       postgres:
         image: postgis/postgis:16-3.4
@@ -45,7 +54,8 @@ jobs:
       PGHOST: postgres
       PGUSER: postgres
       QT_QPA_PLATFORM: offscreen
+      DEBIAN_FRONTEND: noninteractive
     steps:
-      - uses: actions/checkout@v4
-      - run: python3 -m pip install --break-system-packages pytest psycopg2-binary || python3 -m pip install pytest psycopg2-binary
-      - run: python3 -m pytest -q tests
+      - uses: actions/checkout@v5
+      - run: apt-get update -qq && apt-get install -y -qq python3-pytest python3-psycopg2
+      - run: python3 -m pytest -q -p no:cacheprovider tests
