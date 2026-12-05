@@ -149,6 +149,8 @@ def edit(lyr, key, field, value):
 def test_load_and_unload(plugin):
     assert len(plugin.iface.menu) == 11
     assert plugin.toolBar.actions()
+    # icons come from files (no compiled Qt resources)
+    assert all(not action.icon().isNull() for action in plugin.toolBar.actions())
 
 
 def test_init_from_qgis(plugin, db):
@@ -239,6 +241,7 @@ def test_conflict_window_keep_mine(plugin, parcels):
     assert window.tabView.rowCount() == 2
     assert window.conflict_layer.featureCount() == 2
     window.tabView.selectRow(0)                      # highlight works without error
+    assert all(not a.icon().isNull() for a in window.toolbar.actions() if a.text())
 
     window.cmbMerge.setCurrentText('Commit all changes of - user1')
     window.runMerge()                               # resolves and starts the commit

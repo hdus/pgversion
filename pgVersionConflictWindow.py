@@ -21,12 +21,16 @@ from qgis.core import QgsFeatureRequest, QgsProject
 from qgis.gui import QgsMapCanvas, QgsMapToolPan, QgsMapToolZoom, QgsRubberBand
 from qgis.PyQt.QtCore import QSettings, Qt
 from qgis.PyQt.QtGui import QColor, QIcon
-from qgis.PyQt.QtWidgets import (QAction, QComboBox, QDockWidget, QMainWindow,
+from qgis.PyQt.QtWidgets import (QComboBox, QDockWidget, QMainWindow,
                                  QMessageBox, QPushButton, QTableWidget)
 
 from .dbtools.dbtools import DbError
-from .pgVersionTools import wait_cursor
-from . import resources_rc  # noqa: F401  (registers the icons)
+from .pgVersionTools import icon_path, wait_cursor
+
+try:
+    from qgis.PyQt.QtGui import QAction          # Qt6 (QGIS 4)
+except ImportError:
+    from qgis.PyQt.QtWidgets import QAction      # Qt5 (QGIS 3)
 
 
 class ConflictWindow(QMainWindow):
@@ -50,11 +54,11 @@ class ConflictWindow(QMainWindow):
         self.canvas.setExtent(layer.extent())
         self.setCentralWidget(self.canvas)
 
-        actionZoomIn = QAction(QIcon(':/plugins/pgversion/icons/ZoomIn.png'), self.tr('Zoom in'), self)
-        actionZoomOut = QAction(QIcon(':/plugins/pgversion/icons/ZoomOut.png'), self.tr('Zoom out'), self)
-        actionZoomFull = QAction(QIcon(':/plugins/pgversion/icons/ZoomFullExtent.png'),
+        actionZoomIn = QAction(QIcon(icon_path('ZoomIn.png')), self.tr('Zoom in'), self)
+        actionZoomOut = QAction(QIcon(icon_path('ZoomOut.png')), self.tr('Zoom out'), self)
+        actionZoomFull = QAction(QIcon(icon_path('ZoomFullExtent.png')),
                                  self.tr('Fullextent'), self)
-        actionPan = QAction(QIcon(':/plugins/pgversion/icons/Pan.png'), self.tr('Pan'), self)
+        actionPan = QAction(QIcon(icon_path('Pan.png')), self.tr('Pan'), self)
         for action in (actionZoomIn, actionZoomOut, actionPan):
             action.setCheckable(True)
 

@@ -22,7 +22,7 @@ import os
 from qgis.core import Qgis, QgsDataSourceUri, QgsProject, QgsVectorLayer
 from qgis.PyQt.QtCore import QCoreApplication, QObject, QSettings, QTranslator
 from qgis.PyQt.QtGui import QIcon
-from qgis.PyQt.QtWidgets import QAction, QDialog, QMessageBox
+from qgis.PyQt.QtWidgets import QDialog, QMessageBox
 
 from .about.doAbout import DlgAbout
 from .dbtools.dbtools import DbError, qualified_name, quote_ident, sql
@@ -32,8 +32,12 @@ from .forms.incrementalLayerUpdate import IncrementalLayerUpdateDialog
 from .forms.LogView import LogView
 from .forms.pgLoadVersion import PgVersionLoadDialog
 from .pgVersionConflictWindow import ConflictWindow
-from .pgVersionTools import PLUGIN_PATH, PgVersionTools, wait_cursor
-from . import resources_rc  # noqa: F401  (registers the icons)
+from .pgVersionTools import PLUGIN_PATH, PgVersionTools, icon_path, wait_cursor
+
+try:
+    from qgis.PyQt.QtGui import QAction          # Qt6 (QGIS 4)
+except ImportError:
+    from qgis.PyQt.QtWidgets import QAction      # Qt5 (QGIS 3)
 
 MENU = 'PG Version'
 
@@ -62,7 +66,7 @@ class PgVersion(QObject):
     # GUI
     # -----------------------------------------------------------------
     def _action(self, icon, text, slot):
-        action = QAction(QIcon(icon), text, self.iface.mainWindow())
+        action = QAction(QIcon(icon_path(icon) if icon else ''), text, self.iface.mainWindow())
         action.triggered.connect(slot)
         return action
 
@@ -73,26 +77,25 @@ class PgVersion(QObject):
         self.toolBar = self.iface.addToolBar(MENU)
         self.toolBar.setObjectName(MENU)
 
-        icons = ':/plugins/pgversion/icons/'
-        self.actionInit = self._action(icons + 'pgversion-init.svg',
+        self.actionInit = self._action('pgversion-init.svg',
                                        self.tr('Prepare Layer for Versioning'), self.doInit)
-        self.actionLoad = self._action(icons + 'pgversion-commit.svg',
+        self.actionLoad = self._action('pgversion-commit.svg',
                                        self.tr('Load Versioned Layer'), self.doLoad)
-        self.actionCommit = self._action(icons + 'pgversion-load.svg',
+        self.actionCommit = self._action('pgversion-load.svg',
                                          self.tr('Commit Changes'), self.doCommit)
-        self.actionRevert = self._action(icons + 'pgversion-revert.svg',
+        self.actionRevert = self._action('pgversion-revert.svg',
                                          self.tr('Revert to HEAD Revision'), self.doRevert)
-        self.actionLogView = self._action(icons + 'pgversion-log.svg',
+        self.actionLogView = self._action('pgversion-log.svg',
                                           self.tr('Show Logs'), self.doLogView)
-        self.actionDiff = self._action(icons + 'pgversion-diff.svg',
+        self.actionDiff = self._action('pgversion-diff.svg',
                                        self.tr('Show Diffs'), self.doDiff)
-        self.actionDrop = self._action(icons + 'pgversion-drop.svg',
+        self.actionDrop = self._action('pgversion-drop.svg',
                                        self.tr('Drop Versioning from Layer'), self.doDrop)
-        self.actionHelp = self._action(icons + 'pgversion-help.svg', self.tr('Help'), self.doHelp)
+        self.actionHelp = self._action('pgversion-help.svg', self.tr('Help'), self.doHelp)
         self.actionAbout = self._action('', self.tr('About'), self.doAbout)
-        self.actionDelete = self._action(icons + 'pgversion-drop.svg',
+        self.actionDelete = self._action('pgversion-drop.svg',
                                          self.tr('Bulk delete directly in the database'), self.doDelete)
-        self.actionIncrementalUpdate = self._action(icons + 'pgversion-incremental_update.svg',
+        self.actionIncrementalUpdate = self._action('pgversion-incremental_update.svg',
                                                     self.tr('Incremental Layer Update'),
                                                     self.doIncrementalUpdate)
 

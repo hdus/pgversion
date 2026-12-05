@@ -40,6 +40,13 @@ PGVS_REVISION = '3.0.0'
 PLUGIN_PATH = os.path.dirname(os.path.abspath(__file__))
 INSTALL_SQL = os.path.join(PLUGIN_PATH, 'sql', 'pgvs_install.sql')
 
+
+def icon_path(name):
+    """Icons are loaded from files: no compiled Qt resources, so the
+    plugin runs with Qt5 (QGIS 3) and Qt6 (QGIS 4)."""
+    return os.path.join(PLUGIN_PATH, 'icons', name)
+
+
 # log columns that are not shown in the conflict table
 _INTERNAL_COLUMNS = ('action', 'systime', 'commit', 'base_revision', 'rev_to')
 

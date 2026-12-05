@@ -22,8 +22,13 @@ import os
 from qgis.PyQt import uic
 from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtGui import QIcon
-from qgis.PyQt.QtWidgets import (QAction, QDialog, QInputDialog, QLineEdit,
+from qgis.PyQt.QtWidgets import (QDialog, QInputDialog, QLineEdit,
                                  QMessageBox, QTreeWidgetItem)
+
+try:
+    from qgis.PyQt.QtGui import QAction          # Qt6 (QGIS 4)
+except ImportError:
+    from qgis.PyQt.QtWidgets import QAction      # Qt5 (QGIS 3)
 
 from ..dbtools.dbtools import DbError
 

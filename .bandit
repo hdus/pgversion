@@ -1,2 +1,2 @@
 [bandit]
-exclude = ./tests,./resources_rc.py
+exclude = ./tests
