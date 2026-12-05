@@ -361,52 +361,67 @@ def test_upgrade_offered_for_2x(plugin, legacy_db, boxes):
 # ---------------------------------------------------------------------------
 # tables that do not meet the requirements: clear reason and working fix
 # ---------------------------------------------------------------------------
-def suggested_sql(message):
-    """The SQL lines of the message (after the explanation)."""
-    return '\n'.join(line for line in message.splitlines()
-                     if line.startswith(('ALTER TABLE', 'SELECT setval')))
+def warnings(boxes):
+    return [b[2] for b in boxes if b[0] == 'warning']
 
 
-def init_message(plugin, db, boxes, table, key=''):
-    add(plugin, layer(db, 'admin1', table=table, key=key))
-    boxes.clear()
-    plugin.doInit()
-    return [b for b in boxes if b[0] == 'warning'][-1][2]
-
-
-@pytest.mark.parametrize('ddl, expected', [
+KEY_CASES = [
     # integer key without sequence (e.g. imported "fid")
-    ('CREATE TABLE gebaeude (fid integer PRIMARY KEY, art text, geom geometry(Point, 2056));'
-     'INSERT INTO gebaeude SELECT g, \'A\', ST_SetSRID(ST_MakePoint(2600000 + g, 1200000), 2056)'
-     ' FROM generate_series(1, 3) g;',
-     'has no sequence'),
+    ('CREATE TABLE gebaeude (fid integer PRIMARY KEY, art text, geom geometry(Point, 2056));', 'has no sequence'),
     # no primary key at all
-    ('CREATE TABLE gebaeude (fid integer, art text, geom geometry(Point, 2056));'
-     'INSERT INTO gebaeude SELECT g, \'A\', ST_SetSRID(ST_MakePoint(2600000 + g, 1200000), 2056)'
-     ' FROM generate_series(1, 3) g;',
-     'has no primary key'),
-])
-def test_init_explains_key_problem_and_fix_works(plugin, db, boxes, ddl, expected):
-    db.run(ddl + 'ALTER TABLE gebaeude OWNER TO admin1;')
-    message = init_message(plugin, db, boxes, 'gebaeude')
-    assert expected in message
-    fix = suggested_sql(message)
-    assert fix
-    db.run(fix, user='admin1')
+    ('CREATE TABLE gebaeude (fid integer, art text, geom geometry(Point, 2056));', 'has no primary key'),
+]
 
-    QgsProject.instance().removeAllMapLayers()
+
+def make_gebaeude(db, ddl):
+    db.run(ddl + """
+        INSERT INTO gebaeude SELECT g, 'A', ST_SetSRID(ST_MakePoint(2600000 + g, 1200000), 2056)
+          FROM generate_series(1, 3) g;
+        ALTER TABLE gebaeude OWNER TO admin1;""")
+
+
+@pytest.mark.parametrize('ddl, expected', KEY_CASES)
+def test_init_offers_key_fix_and_versions_table(plugin, db, boxes, ddl, expected):
+    make_gebaeude(db, ddl)
     add(plugin, layer(db, 'admin1', table='gebaeude', key=''))
-    plugin.doInit()
+    boxes.clear()
+    plugin.doInit()          # every question is answered with Yes
+
+    offer = [b for b in boxes if b[0] == 'question' and b[1] == 'Primary key']
+    assert len(offer) == 1 and expected in offer[0][2] and 'ALTER TABLE' in offer[0][2]
+    assert warnings(boxes) == []
     assert db.val("SELECT count(*) FROM versions.version_tables WHERE version_table_name = 'gebaeude'") == 1
     # new objects get keys that do not collide with the existing ones
     db.run("INSERT INTO gebaeude_version (art) VALUES ('neu')", user='user1')
     db.run("SELECT * FROM versions.pgvscommit('public.gebaeude', 'neu')", user='user1')
-    assert db.val('SELECT count(DISTINCT 1) FROM gebaeude') == 1
     assert db.val('SELECT count(*) FROM gebaeude') == 4
+
+
+def test_key_fix_declined_changes_nothing(plugin, db, boxes, monkeypatch):
+    make_gebaeude(db, KEY_CASES[0][0])
+    add(plugin, layer(db, 'admin1', table='gebaeude', key=''))
+    monkeypatch.setattr(QMessageBox, 'question',
+                        staticmethod(lambda *a, **k: QMessageBox.StandardButton.No))
+    plugin.doInit()
+    assert db.val("SELECT attidentity FROM pg_attribute WHERE attrelid = 'gebaeude'::regclass "
+                  "AND attname = 'fid'") == ''
+    assert db.val('SELECT count(*) FROM versions.version_tables') == 0
+
+
+def test_key_fix_without_owner_rights_reports_error(plugin, db, boxes):
+    make_gebaeude(db, KEY_CASES[0][0])
+    db.run('GRANT SELECT ON gebaeude TO user1')
+    add(plugin, layer(db, 'user1', table='gebaeude', key=''))
+    boxes.clear()
+    plugin.doInit()
+    assert any('could not be executed' in w for w in warnings(boxes))
+    assert db.val('SELECT count(*) FROM versions.version_tables') == 0
 
 
 def test_init_of_view_is_refused_with_reason(plugin, db, boxes):
     create_parcels(db)
     db.run('CREATE VIEW parzellen_v AS SELECT * FROM parzellen; ALTER VIEW parzellen_v OWNER TO admin1;')
-    message = init_message(plugin, db, boxes, 'parzellen_v', key='id')
-    assert 'not a table' in message
+    add(plugin, layer(db, 'admin1', table='parzellen_v', key='id'))
+    boxes.clear()
+    plugin.doInit()
+    assert any('not a table' in w for w in warnings(boxes))

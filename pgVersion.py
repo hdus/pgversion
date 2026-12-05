@@ -276,8 +276,7 @@ class PgVersion(QObject):
                     'add the layer through the Load Versioned Layer button').format(layer.name()))
                 return
             problem = self.tools.key_problem(layer)
-            if problem is not None:
-                QMessageBox.warning(None, self.tr('Warning'), problem)
+            if problem is not None and not self.fix_key(db, problem):
                 return
         except DbError as error:
             self.tools.show_error(self.tr('DB error'), error)
@@ -305,6 +304,28 @@ class PgVersion(QObject):
             'Further information on rights management can be found in sql/README.md').format(table))
         QgsProject.instance().removeMapLayer(layer.id())
         self.iface.mapCanvas().refreshAllLayers()
+
+    def fix_key(self, db, problem):
+        """Show why the table cannot be versioned and offer to run the
+        SQL fix. True if the fix was applied."""
+        if not problem.fix:
+            QMessageBox.warning(None, self.tr('Warning'), problem.message)
+            return False
+        answer = QMessageBox.question(
+            None, self.tr('Primary key'),
+            problem.message + '\n\n' + problem.fix + '\n\n' +
+            self.tr('Execute this SQL now? This needs the rights of the table owner.'),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
+            return False
+        try:
+            with wait_cursor():
+                db.execute(problem.fix)
+        except DbError as error:
+            QMessageBox.warning(None, self.tr('Primary key'), self.tr(
+                'The SQL could not be executed:\n{0}').format(error))
+            return False
+        return True
 
     def doLoad(self):
         self.dlg = PgVersionLoadDialog(self)
