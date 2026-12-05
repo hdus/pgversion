@@ -126,7 +126,7 @@ changelog=
     3.0.0
     - initial release for QGIS3
 
-homepage=https://www.kappasys.ch/pgversion/
+homepage=https://kappasys.ch/pgversion/
 tracker=https://github.com/hdus/pgversion/issues
 repository=https://github.com/hdus/pgversion.git
 icon=icons/pgversion-log.svg
