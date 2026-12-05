@@ -378,7 +378,7 @@ class PgVersion(QObject):
             return
 
         try:
-            has_conflicts = self.tools.confRecords(layer) is not None
+            has_conflicts = self.tools.has_conflicts(layer)
         except DbError as error:
             self.tools.show_error(self.tr('DB error'), error)
             return

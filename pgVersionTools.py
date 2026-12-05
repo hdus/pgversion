@@ -31,7 +31,7 @@ from qgis.core import (
     QgsVectorLayer,
 )
 from qgis.PyQt.QtCore import QObject, Qt
-from qgis.PyQt.QtWidgets import QApplication, QMessageBox, QTableWidgetItem
+from qgis.PyQt.QtWidgets import QApplication, QMessageBox
 
 from .dbtools.dbtools import DbError, DbObj, qualified_name, quote_ident, sql
 from .forms.dbVersionCheck import DbVersionCheckDialog
@@ -74,6 +74,61 @@ class VersionedTable:
     @property
     def log_name(self):
         return f'{self.schema}_{self.table}_version_log'
+
+
+@dataclass
+class ConflictVersion:
+    """One version of an object in conflict."""
+    user: str
+    systime: int            # ms since epoch
+    revision: int           # None for a pending (uncommitted) version
+    deleted: bool
+    values: dict            # attribute name -> value (no key, no geometry)
+    wkt: str = None
+
+    @property
+    def time(self):
+        if self.systime is None:
+            return ''
+        return datetime.fromtimestamp(float(self.systime) / 1000.0).strftime('%x %H:%M')
+
+
+@dataclass
+class Conflict:
+    """An object changed by the editor and, since then, by somebody else."""
+    key: int
+    pkey: str
+    base_revision: int
+    base: ConflictVersion   # state the editor started from
+    mine: ConflictVersion   # the editor's pending version
+    theirs: ConflictVersion  # latest committed version of the other editor
+
+    def attributes(self):
+        """Attribute names in table order."""
+        for version in (self.base, self.mine, self.theirs):
+            if version is not None:
+                return list(version.values)
+        return []
+
+    @staticmethod
+    def _changed(version, base, getter):
+        if version is None or base is None:
+            return True
+        if version.deleted:
+            return True
+        return getter(version) != getter(base)
+
+    def mine_changed(self, name):
+        return self._changed(self.mine, self.base, lambda v: v.values.get(name))
+
+    def theirs_changed(self, name):
+        return self._changed(self.theirs, self.base, lambda v: v.values.get(name))
+
+    def mine_changed_geometry(self):
+        return self._changed(self.mine, self.base, lambda v: v.wkt)
+
+    def theirs_changed_geometry(self):
+        return self._changed(self.theirs, self.base, lambda v: v.wkt)
 
 
 @dataclass
@@ -321,83 +376,98 @@ class PgVersionTools(QObject):
     # conflicts
     # -----------------------------------------------------------------
     def conflicts(self, layer):
+        """Rows of versions.pgvscheck for the table of the layer."""
         vt = self.versioned_table(layer)
         if vt is None:
             return []
         return self.layerDB('conflicts', layer).query(
             'SELECT * FROM versions.pgvscheck(%s) ORDER BY objectkey', (vt.name,))
 
-    def confRecords(self, layer):
-        """Entries of the conflict combo box, None without conflicts."""
-        conflicts = self.conflicts(layer)
-        if not conflicts:
-            return None
+    def has_conflicts(self, layer):
+        return bool(self.conflicts(layer))
 
-        def stamp(ms):
-            return datetime.fromtimestamp(float(ms) / 1000.0).strftime('%x %H:%M:%S')
-
-        users = []
-        for c in conflicts:
-            for user in (c['myuser'], c['conflict_user']):
-                entry = 'Commit all changes of - %s' % user
-                if entry not in users:
-                    users.append(entry)
-        records = [self.tr('select Candidate')] + users
-        for c in conflicts:
-            for user, ms in ((c['myuser'], c['mysystime']), (c['conflict_user'], c['conflict_systime'])):
-                records.append('{0} - {1} - {2}'.format(c['objectkey'], user.strip(), stamp(ms)))
-        return records
-
-    def conflict_log_ids(self, layer):
-        ids = []
-        for c in self.conflicts(layer):
-            ids += [c['myversion_log_id'], c['conflict_version_log_id']]
-        return ids
-
-    def tableRecords(self, layer):
-        """(rows, column names) of the conflicting versions for the grid."""
+    def conflict_details(self, layer):
+        """The conflicts of the layer as list of Conflict, each with the
+        state the editor started from (base), the editor's pending version
+        and the version committed by the other editor."""
         vt = self.versioned_table(layer)
-        ids = self.conflict_log_ids(layer)
-        if vt is None or not ids:
-            return None
-        db = self.layerDB('tableRecords', layer)
-        rows = db.query(sql.SQL('SELECT * FROM {} WHERE version_log_id = ANY(%s) ORDER BY {}, version_log_id')
-                        .format(vt.log, sql.Identifier(vt.pkey)), (ids,))
+        if vt is None:
+            return []
+        rows = self.conflicts(layer)
         if not rows:
-            return None
-        hidden = set(_INTERNAL_COLUMNS) | {vt.geom, 'project', 'revision', 'logmsg', 'version_log_id'}
-        cols = ['project', 'revision', 'logmsg'] + \
-               [c for c in rows[0].keys() if c not in hidden] + ['version_log_id']
-        return rows, cols
+            return []
+        db = self.layerDB('conflict_details', layer)
+        keys = [r['objectkey'] for r in rows]
+        pk = sql.Identifier(vt.pkey)
 
-    def conflictLayer(self, layer):
-        """Memory-free postgres layer of the conflicting log rows."""
+        def wkt(alias):
+            if not vt.geom:
+                return sql.SQL('NULL::text AS pgvs_wkt')
+            return sql.SQL('ST_AsText({}) AS pgvs_wkt').format(sql.Identifier(alias, vt.geom))
+
+        # the editor's pending versions and the versions of the others
+        ids = [r['myversion_log_id'] for r in rows] + [r['conflict_version_log_id'] for r in rows]
+        versions = {r['version_log_id']: r for r in db.query(
+            sql.SQL('SELECT l.*, {} FROM {} l WHERE l.version_log_id = ANY(%s)').format(wkt('l'), vt.log),
+            (ids,))}
+
+        # revision each pending change is based on, and the state at it
+        base_revisions = {r['k']: r['base'] for r in db.query(
+            sql.SQL('SELECT {pk} AS k, min(base_revision) AS base FROM {log} '
+                    'WHERE NOT commit AND project = versions.pgvs_user() AND {pk} = ANY(%s) '
+                    'GROUP BY {pk}').format(pk=pk, log=vt.log), (keys,))}
+        base = {r[vt.pkey]: r for r in db.query(sql.SQL("""
+            SELECT DISTINCT ON (l.{pk}) l.*, {wkt}
+              FROM {log} l
+              JOIN unnest(%s::bigint[], %s::bigint[]) AS b(k, rev) ON b.k = l.{pk}
+             WHERE l.commit AND l.action <> 'delete'
+               AND l.revision <= b.rev AND (l.rev_to IS NULL OR l.rev_to > b.rev)
+             ORDER BY l.{pk}, l.revision DESC, l.version_log_id DESC""").format(
+            pk=pk, wkt=wkt('l'), log=vt.log),
+            (list(base_revisions), list(base_revisions.values())))}
+
+        hidden = set(_INTERNAL_COLUMNS) | {'project', 'revision', 'logmsg', 'version_log_id',
+                                           'pgvs_wkt', vt.pkey, vt.geom}
+
+        def version(row):
+            if row is None:
+                return None
+            return ConflictVersion(
+                user=(row['project'] or '').strip(),
+                systime=row['systime'],
+                revision=row['revision'] if row['commit'] else None,
+                deleted=row['action'] == 'delete',
+                values={k: v for k, v in row.items() if k not in hidden},
+                wkt=row['pgvs_wkt'])
+
+        return [Conflict(key=r['objectkey'],
+                         pkey=vt.pkey,
+                         base_revision=base_revisions.get(r['objectkey']),
+                         base=version(base.get(r['objectkey'])),
+                         mine=version(versions.get(r['myversion_log_id'])),
+                         theirs=version(versions.get(r['conflict_version_log_id'])))
+                for r in rows]
+
+    def resolve_conflicts(self, layer, decisions):
+        """Apply the decisions {objectkey: 'mine' | 'theirs'} in one
+        transaction: 'mine' keeps the editor's version (rebased onto HEAD),
+        'theirs' discards the editor's change of the object."""
         vt = self.versioned_table(layer)
-        ids = self.conflict_log_ids(layer)
-        if vt is None or not ids:
-            return None
-        uri = QgsDataSourceUri(layer.source())
-        subset = 'version_log_id IN (%s)' % ','.join(str(int(i)) for i in ids)
-        uri.setDataSource('versions', vt.log_name, vt.geom, subset, 'version_log_id')
-        conflict_layer = QgsVectorLayer(uri.uri(False), vt.table + '_conflicts', 'postgres')
-        conflict_layer.loadNamedStyle(os.path.join(PLUGIN_PATH, 'legends', 'conflict.qml'))
-        return conflict_layer
+        if vt is None or not decisions:
+            return
+        db = self.layerDB('resolve_conflicts', layer)
+        editor = db.value('SELECT versions.pgvs_user()')
+        others = {c['objectkey']: c['conflict_user'] for c in self.conflicts(layer)}
+        with db.transaction():
+            for key, choice in sorted(decisions.items()):
+                if key not in others:
+                    continue                    # resolved meanwhile
+                target = editor if choice == 'mine' else others[key]
+                db.execute('SELECT versions.pgvsmerge(%s, %s, %s)', (vt.name, key, target))
 
     # -----------------------------------------------------------------
-    # grid and memory layer
+    # memory layer
     # -----------------------------------------------------------------
-    @staticmethod
-    def createGridView(tabView, rows, headers, colWidth=100, rowHeight=10):
-        tabView.clear()
-        tabView.setColumnCount(len(headers))
-        tabView.setRowCount(len(rows))
-        tabView.setHorizontalHeaderLabels(headers)
-        for r, row in enumerate(rows):
-            for c, name in enumerate(headers):
-                item = QTableWidgetItem()
-                item.setData(Qt.ItemDataRole.DisplayRole, row.get(name))
-                tabView.setItem(r, c, item)
-
     def create_memory_layer(self, layer, name):
         features = list(layer.getFeatures())
         if not features:

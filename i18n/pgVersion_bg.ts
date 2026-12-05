@@ -30,39 +30,294 @@
 <context>
     <name>ConflictWindow</name>
     <message>
-        <location filename="../pgVersionConflictWindow.py" line="96"/>
-        <source>solve conflict</source>
-        <translation>решаване на конфликти</translation>
-    </message>
-    <message>
-        <location filename="../pgVersionConflictWindow.py" line="61"/>
+        <location filename="../pgVersionConflictWindow.py" line="259"/>
         <source>Zoom in</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersionConflictWindow.py" line="62"/>
+        <location filename="../pgVersionConflictWindow.py" line="260"/>
         <source>Zoom out</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersionConflictWindow.py" line="63"/>
+        <location filename="../pgVersionConflictWindow.py" line="261"/>
         <source>Fullextent</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersionConflictWindow.py" line="64"/>
+        <location filename="../pgVersionConflictWindow.py" line="258"/>
         <source>Pan</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersionConflictWindow.py" line="80"/>
+        <location filename="../pgVersionConflictWindow.py" line="278"/>
         <source>Canvas actions</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersionConflictWindow.py" line="171"/>
+        <location filename="../pgVersionConflictWindow.py" line="675"/>
         <source>Error</source>
         <translation type="unfinished">Грешка</translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="99"/>
+        <source>Resolve conflicts – {0}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="147"/>
+        <source>Objects in conflict</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="154"/>
+        <source>For all open objects:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="622"/>
+        <source>Keep my version</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="156"/>
+        <source>Take the other version</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="199"/>
+        <source>Cancel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="201"/>
+        <source>Apply and commit …</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="583"/>
+        <source>My version</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="262"/>
+        <source>Zoom to object</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="312"/>
+        <source>Comparison of the versions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="314"/>
+        <source>Only changed attributes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="328"/>
+        <source>Tinted: changed compared with the base state. Warning sign: changed in both versions.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="372"/>
+        <source>1 conflict in {0}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="374"/>
+        <source>{0} conflicts in {1}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="376"/>
+        <source>{0} committed these objects after you started editing them. Decide for each object which version applies. Nothing is changed until you click &quot;Apply and commit&quot;.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="415"/>
+        <source>Object {0}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="420"/>
+        <source>my version</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="422"/>
+        <source>version of {0}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="423"/>
+        <source>open</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="431"/>
+        <source>Object</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="431"/>
+        <source>exists</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="431"/>
+        <source>deleted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="431"/>
+        <source>changed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="436"/>
+        <source>Geometry</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="471"/>
+        <source>{0} vertices, area {1}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="473"/>
+        <source>{0} vertices, length {1}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="477"/>
+        <source>{0} points</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="481"/>
+        <source>deleted by {0}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="483"/>
+        <source>deleted by you, changed by {0}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="487"/>
+        <source>{0} · changed by both</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="490"/>
+        <source>{0} · changed separately</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="491"/>
+        <source>no differences</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="500"/>
+        <source>{0} deleted the object. Keeping your version restores it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="502"/>
+        <source>You deleted the object, {0} changed it. Taking the version of {0} keeps it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="506"/>
+        <source>You and {0} both changed the geometry.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="508"/>
+        <source>Only you changed the geometry.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="510"/>
+        <source>Only {0} changed the geometry.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="511"/>
+        <source>Geometry unchanged, only attributes differ.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="583"/>
+        <source>Base (rev. {0})</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="583"/>
+        <source>{0} (rev. {1}, {2})</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="583"/>
+        <source>Attribute</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="597"/>
+        <source>changed in both versions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="616"/>
+        <source>Keep my version (object stays)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="617"/>
+        <source>Take the deletion by {0}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="619"/>
+        <source>Keep my deletion</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="620"/>
+        <source>Take the version of {0} (object stays)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="623"/>
+        <source>Take the version of {0}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="633"/>
+        <source>{0} of {1} decided</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="642"/>
+        <source>All conflicts decided. Your other changes are committed with them.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="644"/>
+        <source>Cancel leaves everything unchanged: your changes stay saved but are not committed.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="682"/>
+        <source>Meanwhile further conflicts arose. Please decide them too.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pgVersionConflictWindow.py" line="464"/>
+        <source>{0}, moved by {1}</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -428,7 +683,7 @@
         <translation>Моля, изберете слой postgres за версиониране</translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="559"/>
+        <location filename="../pgVersion.py" line="557"/>
         <source>Warning</source>
         <translation>Предупреждение</translation>
     </message>
@@ -443,12 +698,12 @@
         <translation>Първоначална грешка</translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="574"/>
+        <location filename="../pgVersion.py" line="572"/>
         <source>Error</source>
         <translation>Грешка</translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="418"/>
+        <location filename="../pgVersion.py" line="416"/>
         <source>Please select a valid revision</source>
         <translation>Моля, изберете валидна ревизия</translation>
     </message>
@@ -458,7 +713,7 @@
         <translation>Сигурен ли сте, че искате да се върнете към ревизия {0}?</translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="368"/>
+        <location filename="../pgVersion.py" line="366"/>
         <source>Rollback to revision {0} was successful!</source>
         <translation>Връщането към ревизия {0} беше успешно!</translation>
     </message>
@@ -468,52 +723,52 @@
         <translation>Моля, изберете версия на слоя!</translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="412"/>
+        <location filename="../pgVersion.py" line="410"/>
         <source>Commit of your changes was successful</source>
         <translation>Потвърждаването на промените ви беше успешно</translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="424"/>
+        <location filename="../pgVersion.py" line="422"/>
         <source>Are you sure to checkout the layer to revision {0}?</source>
         <translation>Сигурен ли сте, че искате да проверите слоя до ревизия {0}?</translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="457"/>
+        <location filename="../pgVersion.py" line="455"/>
         <source>The selected Layer is already at the HEAD Revision.</source>
         <translation>Избраният слой вече е в HEAD Revision.</translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="461"/>
+        <location filename="../pgVersion.py" line="459"/>
         <source>Are you sure to revert to the HEAD revision?</source>
         <translation>Сигурен ли сте, че искате да се върнете към ревизия HEAD?</translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="497"/>
+        <location filename="../pgVersion.py" line="495"/>
         <source>The selected Layer is at the HEAD Revision.</source>
         <translation>Избраният слой е в HEAD Revision.</translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="532"/>
+        <location filename="../pgVersion.py" line="530"/>
         <source>Diff to HEAD revision was successful!</source>
         <translation>Разликата с ревизия HEAD беше успешна!</translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="541"/>
+        <location filename="../pgVersion.py" line="539"/>
         <source>Are you sure to to drop pgvs from the table {0}?</source>
         <translation>Сигурен ли сте, че искате да изтриете pgvs от таблицата {0}?</translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="566"/>
+        <location filename="../pgVersion.py" line="564"/>
         <source>Versioning for layer {0} dropped!</source>
         <translation>Версионирането за слой {0} е премахнато!</translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="574"/>
+        <location filename="../pgVersion.py" line="572"/>
         <source>Please select a versioned layer to upgrade</source>
         <translation>Моля, изберете версия на слоя, която искате да актуализирате.</translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="488"/>
+        <location filename="../pgVersion.py" line="486"/>
         <source>DB error</source>
         <translation type="unfinished">Грешка в базата данни</translation>
     </message>
@@ -575,52 +830,52 @@ Further information on rights management can be found in sql/README.md</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="362"/>
+        <location filename="../pgVersion.py" line="360"/>
         <source>Rollback</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="377"/>
+        <location filename="../pgVersion.py" line="375"/>
         <source>No layer changes for committing, everything is OK</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="401"/>
+        <location filename="../pgVersion.py" line="399"/>
         <source>Commit</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="443"/>
+        <location filename="../pgVersion.py" line="441"/>
         <source>Checkout to revision {0} was successful!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="447"/>
+        <location filename="../pgVersion.py" line="445"/>
         <source>Something went wrong during checkout to revision {0}!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="470"/>
+        <location filename="../pgVersion.py" line="468"/>
         <source>Revert</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="475"/>
+        <location filename="../pgVersion.py" line="473"/>
         <source>All changes are set back to the HEAD revision: {0}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="548"/>
+        <location filename="../pgVersion.py" line="546"/>
         <source>Layer {0} has uncommited changes, please commit them or revert to HEAD revision</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="556"/>
+        <location filename="../pgVersion.py" line="554"/>
         <source>Drop</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersion.py" line="559"/>
+        <location filename="../pgVersion.py" line="557"/>
         <source>Other users still have uncommitted changes in {0}. The versioning was not removed.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -638,23 +893,23 @@ Further information on rights management can be found in sql/README.md</source>
         <translation>Не е избран слой.</translation>
     </message>
     <message>
-        <location filename="../forms/pgLoadVersion.py" line="112"/>
+        <location filename="../forms/pgLoadVersion.py" line="113"/>
         <source>DB error</source>
         <translation>Грешка в базата данни</translation>
     </message>
     <message>
-        <location filename="../forms/pgLoadVersion.py" line="120"/>
+        <location filename="../forms/pgLoadVersion.py" line="121"/>
         <source>Layer {0} is already loaded</source>
         <translation>Слой {0} вече е зареден</translation>
     </message>
     <message>
-        <location filename="../forms/pgLoadVersion.py" line="112"/>
+        <location filename="../forms/pgLoadVersion.py" line="113"/>
         <source>The following error came up when loading the layer:
 {0}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../forms/pgLoadVersion.py" line="128"/>
+        <location filename="../forms/pgLoadVersion.py" line="132"/>
         <source>Layer {0} could not be loaded</source>
         <translation type="unfinished"></translation>
     </message>
@@ -662,68 +917,63 @@ Further information on rights management can be found in sql/README.md</source>
 <context>
     <name>PgVersionTools</name>
     <message>
-        <location filename="../pgVersionTools.py" line="345"/>
-        <source>select Candidate</source>
-        <translation>изберете кандидат</translation>
-    </message>
-    <message>
-        <location filename="../pgVersionTools.py" line="404"/>
+        <location filename="../pgVersionTools.py" line="474"/>
         <source>No diffs to HEAD detected!</source>
         <translation>Не са открити разлики спрямо HEAD!</translation>
     </message>
     <message>
-        <location filename="../pgVersionTools.py" line="465"/>
+        <location filename="../pgVersionTools.py" line="535"/>
         <source>Upgrade pgvs to Revision %s</source>
         <translation>Актуализирайте pgvs до ревизия %s</translation>
     </message>
     <message>
-        <location filename="../pgVersionTools.py" line="141"/>
+        <location filename="../pgVersionTools.py" line="196"/>
         <source>No database connection established.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersionTools.py" line="234"/>
+        <location filename="../pgVersionTools.py" line="289"/>
         <source>The layer is not a PostgreSQL layer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersionTools.py" line="239"/>
+        <location filename="../pgVersionTools.py" line="294"/>
         <source>Table {0} was not found.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersionTools.py" line="241"/>
+        <location filename="../pgVersionTools.py" line="296"/>
         <source>{0} is a view or another kind of relation, not a table. Only tables can be versioned.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersionTools.py" line="255"/>
+        <location filename="../pgVersionTools.py" line="310"/>
         <source>Table {0} has no primary key.
 
 pgvs needs a primary key on one integer column fed by a sequence. A new key column pgvs_id can be added.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersionTools.py" line="263"/>
+        <location filename="../pgVersionTools.py" line="318"/>
         <source>Table {0} has a primary key over several columns ({1}).
 
 pgvs needs a primary key on one integer column fed by a sequence.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersionTools.py" line="270"/>
+        <location filename="../pgVersionTools.py" line="325"/>
         <source>The primary key {0}.{1} is of type {2}.
 
 pgvs needs a primary key on one integer column fed by a sequence.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersionTools.py" line="275"/>
+        <location filename="../pgVersionTools.py" line="330"/>
         <source>The primary key {0}.{1} has no sequence (serial or identity), so new objects get no key. An identity can be added to the column; it continues after the highest existing key.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersionTools.py" line="437"/>
+        <location filename="../pgVersionTools.py" line="507"/>
         <source>
 pgvs is not installed in the selected DB.
 Please contact your DB-administrator to install the DB-functions from the file:
@@ -735,17 +985,17 @@ functions directly with click on Install pgvs.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersionTools.py" line="445"/>
+        <location filename="../pgVersionTools.py" line="515"/>
         <source>Install pgvs</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersionTools.py" line="451"/>
+        <location filename="../pgVersionTools.py" line="521"/>
         <source>DB error</source>
         <translation type="unfinished">Грешка в базата данни</translation>
     </message>
     <message>
-        <location filename="../pgVersionTools.py" line="457"/>
+        <location filename="../pgVersionTools.py" line="527"/>
         <source>
 The Plugin expects pgvs revision %s but DB-functions of revision %s are installed.
 Please contact your DB-administrator to upgrade the DB-functions from the file:
@@ -756,12 +1006,12 @@ If you have appropriate DB permissions you can update the DB directly with click
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersionTools.py" line="470"/>
+        <location filename="../pgVersionTools.py" line="540"/>
         <source>pgvs revision</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pgVersionTools.py" line="470"/>
+        <location filename="../pgVersionTools.py" line="540"/>
         <source>The database uses pgvs revision {0}, this plugin supports {1}. Please update the PgVersion plugin.</source>
         <translation type="unfinished"></translation>
     </message>

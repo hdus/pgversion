@@ -238,25 +238,118 @@ def test_edit_diff_commit(plugin, parcels):
     assert lyr.name() == 'parzellen'
 
 
-def test_conflict_window_keep_mine(plugin, parcels):
+def conflict_setup(plugin, parcels):
+    """user1 edits objects 2, 3 and 4, user2 commits 2 (name), 3 (geometry)
+    and deletes 4 in the meantime."""
     lyr = add(plugin, layer(parcels, 'user1'))
     edit(lyr, 2, 'name', 'mine')
+    edit(lyr, 3, 'flaeche', 99)
+    edit(lyr, 4, 'name', 'mine 4')
     parcels.run("UPDATE parzellen_version SET name = 'theirs' WHERE id = 2", user='user2')
+    parcels.run("UPDATE parzellen_version SET geom = ST_Translate(geom, 5, 0) WHERE id = 3", user='user2')
+    parcels.run("DELETE FROM parzellen_version WHERE id = 4", user='user2')
     parcels.run("SELECT * FROM versions.pgvscommit('public.parzellen', 'u2')", user='user2')
-
     plugin.doCommit()
     window = plugin.w
     assert window is not None
-    items = [window.cmbMerge.itemText(i) for i in range(window.cmbMerge.count())]
-    assert 'Commit all changes of - user1' in items and 'Commit all changes of - user2' in items
-    assert window.tabView.rowCount() == 2
-    assert window.conflict_layer.featureCount() == 2
-    window.tabView.selectRow(0)                      # highlight works without error
+    return lyr, window
+
+
+def table_rows(window):
+    return {window.tblCompare.item(r, 0).text(): [window.tblCompare.item(r, c).text() for c in (1, 2, 3)]
+            for r in range(window.tblCompare.rowCount())}
+
+
+def test_conflict_details(plugin, parcels):
+    lyr, window = conflict_setup(plugin, parcels)
+    details = {c.key: c for c in plugin.tools.conflict_details(lyr)}
+    assert sorted(details) == [2, 3, 4]
+    name = details[2]
+    assert name.base_revision == 0 and name.theirs.revision == 1
+    assert (name.base.values['name'], name.mine.values['name'], name.theirs.values['name']) == \
+        ('P2', 'mine', 'theirs')
+    assert name.mine_changed('name') and name.theirs_changed('name')
+    assert not name.mine_changed_geometry() and not name.theirs_changed_geometry()
+    geometry = details[3]
+    assert geometry.mine_changed('flaeche') and not geometry.theirs_changed('flaeche')
+    assert geometry.theirs_changed_geometry() and not geometry.mine_changed_geometry()
+    assert details[4].theirs.deleted and not details[4].mine.deleted
+    window.close()
+
+
+def test_conflict_window_shows_versions(plugin, parcels):
+    lyr, window = conflict_setup(plugin, parcels)
+    assert window.lstObjects.count() == 3
+    assert window.lblTitle.text() == '3 conflicts in parzellen'
+    assert window.current == 2                         # first open object selected
+    assert 'changed by both' in window.lstObjects.item(0).text()
+    assert table_rows(window) == {'name': ['P2', 'mine', 'theirs']}   # only changed attributes
+    window.chkOnlyChanged.setChecked(False)
+    assert set(table_rows(window)) == {'Geometry', 'name', 'flaeche'}
+    assert not window.bands['mine'].asGeometry().isEmpty()
     assert all(not a.icon().isNull() for a in window.toolbar.actions() if a.text())
 
-    window.cmbMerge.setCurrentText('Commit all changes of - user1')
-    window.runMerge()                               # resolves and starts the commit
+    window.select(3)
+    assert window.lblMapNote.text() == 'Only user2 changed the geometry.'
+    window.select(4)
+    assert 'deleted by user2' in window.lstObjects.item(2).text()
+    assert window.btnTheirs.text() == 'Take the deletion by user2'
+    assert table_rows(window)['Object'] == ['exists', 'changed', 'deleted']
+    assert window.bands['theirs'].asGeometry().isEmpty()
+    window.close()
+
+
+def test_conflict_window_decisions_apply_and_commit(plugin, parcels):
+    lyr, window = conflict_setup(plugin, parcels)
+    assert not window.btnApply.isEnabled()
+    window.btnMine.click()                            # object 2: mine
+    assert window.decisions == {2: 'mine'}
+    assert window.btnMine.isChecked() and window.btnMine.text().startswith('✓')
+    assert window.progress.value() == 1
+    window.select(4)
+    window.btnTheirs.click()                          # object 4: deletion of user2
+    assert not window.btnApply.isEnabled()
+    window.btnAllTheirs.click()                       # object 3 (still open): theirs
+    assert window.decisions == {2: 'mine', 3: 'theirs', 4: 'theirs'}
+    assert window.btnApply.isEnabled()
+
+    window.btnApply.click()                           # resolves and starts the commit
     assert parcels.val('SELECT name FROM parzellen WHERE id = 2') == 'mine'
+    assert parcels.val('SELECT flaeche FROM parzellen WHERE id = 3') == 30      # mine discarded
+    assert parcels.val('SELECT count(*) FROM parzellen WHERE id = 4') == 0
+    assert parcels.val("SELECT count(*) FROM versions.public_parzellen_version_log "
+                       "WHERE NOT commit") == 0
+
+
+def test_conflict_window_cancel_changes_nothing(plugin, parcels):
+    lyr, window = conflict_setup(plugin, parcels)
+    window.btnAllMine.click()
+    window.btnCancel.click()
+    assert parcels.val("SELECT count(*) FROM versions.public_parzellen_version_log "
+                       "WHERE NOT commit AND project = 'user1'") == 3
+    assert parcels.val('SELECT name FROM parzellen WHERE id = 2') == 'theirs'
+
+
+def test_resolve_conflicts_is_atomic(plugin, parcels, monkeypatch):
+    from pgversion.dbtools.dbtools import DbError
+    lyr, window = conflict_setup(plugin, parcels)
+    db = plugin.tools.layerDB('test', lyr)
+    calls = []
+    original = db.execute
+
+    def failing(statement, params=None):
+        if 'pgvsmerge' in statement:
+            calls.append(params)
+            if len(calls) == 2:
+                raise DbError('simulated failure')
+        return original(statement, params)
+    monkeypatch.setattr(db, 'execute', failing)
+    with pytest.raises(DbError):
+        plugin.tools.resolve_conflicts(lyr, {2: 'theirs', 3: 'theirs', 4: 'theirs'})
+    monkeypatch.undo()
+    # the first merge was rolled back with the failing second one
+    assert parcels.val("SELECT count(*) FROM versions.pgvscheck('public.parzellen')", user='user1') == 3
+    window.close()
 
 
 def test_logview_checkout_tag_rollback(plugin, parcels):

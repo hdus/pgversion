@@ -33,6 +33,8 @@ changelog=
     - plugin: init explains why a table cannot be versioned and runs the primary key fix on request
     - plugin: incremental update with progress bar, cancel, CRS transformation and a temporary
       import table; no CREATE rights needed for editors
+    - plugin: new conflict window: base state, my version and the other version side by side on
+      the map and in a comparison table, a decision per object, all applied in one transaction
     - works with LATIN1 databases
     - new documentation (German/English), German translation completed
     - test suite (database and plugin in QGIS 3.40, 3.44 and 4.2) with CI

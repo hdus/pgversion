@@ -291,21 +291,33 @@ visible to everybody as a new revision and the suffix (modified) disappears.</p>
 
 <h3 id="conflicts">4.4 Resolving conflicts</h3>
 <p>If another editor committed an object after you started editing it, the
-conflict window opens instead of the commit dialog. It shows the affected objects
-on the map and all versions in a table. Clicking a table row highlights that
-version on the map in blue.</p>
-<p><img src="image_en/changes_user01_user02_en.png"><br>
-<i>Figure 11: Conflict between two editors.</i></p>
-<p><img src="image_en/Candidates_Conflicts_en.png"><br>
-<i>Figure 12: Choosing the version.</i></p>
-<p>In the selection list you decide:</p>
+conflict window opens instead of the commit dialog.</p>
+<p><img src="image_en/conflict_window_en.png"><br>
+<i>Figure 11: The conflict window.</i></p>
 <ul>
-<li>per object, which version is valid (entry "object – user – time"), or</li>
-<li>for all conflicts at once, that the versions of one user are valid
-("Commit all changes of – user").</li>
+<li><b>On the left</b> are the objects in conflict with their state (open, my
+version, the other version) and a short description of what was changed. The top
+right shows how many conflicts are decided.</li>
+<li><b>The map</b> shows the selected object in three versions: the base state
+your editing started from (grey, dashed), your version (orange) and the committed
+version of the other editor (blue). The map zooms to the object; "Zoom to object"
+brings it back after panning.</li>
+<li><b>The comparison</b> puts the attributes of the three versions side by
+side. Values changed compared with the base state are tinted; a warning sign marks
+attributes both editors changed. "Only changed attributes" hides the others.</li>
 </ul>
-<p>Click "solve conflict". When all conflicts are resolved, the window closes and
-the commit dialog appears.</p>
+<p>Decide for each object with "Keep my version" or "Take the version of …". The
+two buttons at the bottom left decide all open objects at once. A decision can be
+changed until the end.</p>
+<p><img src="image_en/conflict_window_deleted_en.png"><br>
+<i>Figure 12: An object the other editor deleted.</i></p>
+<p>If the other editor deleted the object, the buttons read "Keep my version
+(object stays)" and "Take the deletion by …".</p>
+<p>Nothing changes until "Apply and commit …": all decisions are applied in one
+transaction, then the commit dialog appears. Your other changes are committed with
+them. "Cancel" leaves everything unchanged: your changes stay saved but are not
+committed. If somebody committed further objects in the meantime, the window
+shows these new conflicts.</p>
 
 <h3 id="revert">4.5 Reverting to the HEAD revision <img src="image_en/Head_Revision_Resetting_Icon_en.png"></h3>
 <p>"Revert to HEAD Revision" discards all your saved but uncommitted changes of the selected layer. Changes

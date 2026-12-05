@@ -18,9 +18,12 @@ email                : horst.duester@kappasys.ch
  ***************************************************************************/
 
 Thin wrapper around psycopg2. Every statement runs in autocommit mode
-(each pgvs function call is its own transaction). Values are always
+(each pgvs function call is its own transaction) unless a block
+runs in transaction(). Values are always
 passed as parameters, identifiers through psycopg2.sql.
 """
+from contextlib import contextmanager
+
 try:
     import psycopg2
     import psycopg2.extensions
@@ -143,6 +146,22 @@ class DbObj:
             return [n.strip() for n in self.conn.notices]
         except psycopg2.Error as e:
             raise self._fail(e) from e
+
+    @contextmanager
+    def transaction(self):
+        """Run the statements of the block in one transaction: all or
+        nothing. The connection stays in autocommit mode otherwise."""
+        self.execute('BEGIN')
+        try:
+            yield self
+        except BaseException:
+            try:
+                with self.conn.cursor() as cur:
+                    cur.execute('ROLLBACK')
+            except psycopg2.Error:
+                pass
+            raise
+        self.execute('COMMIT')
 
     def columns(self, statement, params=None):
         """Column names of a query result in order."""

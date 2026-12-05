@@ -300,21 +300,34 @@ und der Zusatz (modified) verschwindet.</p>
 <h3 id="konflikte">4.4 Konflikte lösen</h3>
 <p>Hat ein anderer Bearbeiter ein Objekt übergeben, nachdem Sie mit dessen
 Bearbeitung begonnen haben, öffnet sich statt des Commit-Dialogs das
-Konfliktfenster. Es zeigt die betroffenen Objekte in der Karte und alle
-Fassungen in einer Tabelle. Ein Klick auf eine Tabellenzeile hebt diese Fassung
-in der Karte blau hervor.</p>
-<p><img src="image_de/changes_user01_user02_de.png"><br>
-<i>Abbildung 11: Konflikt zwischen zwei Bearbeitern.</i></p>
-<p><img src="image_de/Candidates_Conflicts_de.png"><br>
-<i>Abbildung 12: Auswahl der Fassung.</i></p>
-<p>Über die Auswahlliste entscheiden Sie:</p>
+Konfliktfenster.</p>
+<p><img src="image_de/conflict_window_de.png"><br>
+<i>Abbildung 11: Das Konfliktfenster.</i></p>
 <ul>
-<li>pro Objekt, welche Fassung gilt (Eintrag „Objekt – Benutzer – Zeit“), oder</li>
-<li>für alle Konflikte auf einmal, dass die Fassungen eines Benutzers gelten
-(„Commit all changes of – Benutzer“).</li>
+<li><b>Links</b> stehen die Objekte im Konflikt mit ihrem Stand (offen, meine
+Fassung, Fassung des anderen) und einer kurzen Beschreibung, was geändert wurde.
+Oben rechts sehen Sie, wie viele Konflikte schon entschieden sind.</li>
+<li><b>Die Karte</b> zeigt das gewählte Objekt in drei Fassungen: den
+Ausgangsstand, von dem Ihre Bearbeitung ausging (grau gestrichelt), Ihre Fassung
+(orange) und die übergebene Fassung des anderen Bearbeiters (blau). Die Karte
+zoomt auf das Objekt; „Auf Objekt zoomen“ holt es nach dem Verschieben zurück.</li>
+<li><b>Der Vergleich</b> stellt die Attribute der drei Fassungen nebeneinander.
+Farbig hinterlegt ist, was gegenüber dem Ausgangsstand geändert wurde; ein
+Warnzeichen markiert Attribute, die beide geändert haben. „Nur geänderte
+Attribute“ blendet die übrigen aus.</li>
 </ul>
-<p>Klicken Sie auf „Konflikt lösen“. Sind alle Konflikte gelöst, schliesst sich das
-Fenster und der Commit-Dialog erscheint.</p>
+<p>Entscheiden Sie pro Objekt mit „Meine Fassung übernehmen“ oder „Fassung von …
+übernehmen“. Mit den beiden Knöpfen links unten entscheiden Sie alle noch offenen
+Objekte auf einmal. Eine Entscheidung lässt sich bis zum Schluss ändern.</p>
+<p><img src="image_de/conflict_window_deleted_de.png"><br>
+<i>Abbildung 12: Ein Objekt, das der andere Bearbeiter gelöscht hat.</i></p>
+<p>Hat der andere Bearbeiter das Objekt gelöscht, heissen die Knöpfe „Meine
+Fassung übernehmen (Objekt bleibt)“ und „Löschung von … übernehmen“.</p>
+<p>Erst „Anwenden und übergeben …“ ändert etwas: Alle Entscheidungen werden in
+einer Transaktion angewendet, danach erscheint der Commit-Dialog. Ihre übrigen
+Änderungen werden mit übergeben. „Abbrechen“ lässt alles unverändert: Ihre
+Änderungen bleiben gespeichert, aber nicht übergeben. Hat inzwischen jemand
+weitere Objekte übergeben, zeigt das Fenster diese neuen Konflikte an.</p>
 
 <h3 id="revert">4.5 Auf die HEAD-Revision zurücksetzen <img src="image_de/Head_Revision_Resetting_Icon_de.png"></h3>
 <p>„Auf die HEAD Revision zurücksetzen“ verwirft alle Ihre gespeicherten, aber noch nicht übergebenen Änderungen des
