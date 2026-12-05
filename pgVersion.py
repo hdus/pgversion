@@ -275,9 +275,9 @@ class PgVersion(QObject):
                     'following table from the DB: {0}_version or \n'
                     'add the layer through the Load Versioned Layer button').format(layer.name()))
                 return
-            if not self.tools.hasSerial(layer):
-                QMessageBox.warning(None, self.tr('Warning'),
-                                    self.tr('The selected layer is no serial defined!'))
+            problem = self.tools.key_problem(layer)
+            if problem is not None:
+                QMessageBox.warning(None, self.tr('Warning'), problem)
                 return
         except DbError as error:
             self.tools.show_error(self.tr('DB error'), error)
