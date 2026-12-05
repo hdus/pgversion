@@ -26,9 +26,11 @@ try:
     import psycopg2.extensions
     import psycopg2.extras
     from psycopg2 import sql
+    from psycopg2.extras import execute_values
 except ImportError:  # pragma: no cover - depends on the QGIS installation
     psycopg2 = None
     sql = None
+    execute_values = None
 
 
 class DbError(Exception):
@@ -181,6 +183,14 @@ class DbObj:
 
     def dbService(self):
         return self.service
+
+    def cancel(self):
+        """Cancel the statement running on this connection (thread safe)."""
+        try:
+            if self.conn is not None and not self.conn.closed:
+                self.conn.cancel()
+        except psycopg2.Error:
+            pass
 
     def close(self):
         if self.conn is not None and not self.conn.closed:

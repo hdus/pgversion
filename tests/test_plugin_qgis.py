@@ -299,7 +299,6 @@ def test_revert_and_delete(plugin, parcels):
 
 def test_incremental_update_from_memory_layer(plugin, parcels):
     lyr = add(plugin, layer(parcels, 'user1'))
-    parcels.run('GRANT CREATE, USAGE ON SCHEMA public TO user1')
     source = QgsVectorLayer('Polygon?crs=EPSG:2056&field=name:string&field=flaeche:double',
                             'neue_daten', 'memory')
     from qgis.core import QgsFeature, QgsGeometry
@@ -425,3 +424,114 @@ def test_init_of_view_is_refused_with_reason(plugin, db, boxes):
     boxes.clear()
     plugin.doInit()
     assert any('not a table' in w for w in warnings(boxes))
+
+
+# ---------------------------------------------------------------------------
+# incremental update: progress and cancelling
+# ---------------------------------------------------------------------------
+def memory_copy(lyr, n_skip=2):
+    """Memory layer with the objects of lyr except id n_skip."""
+    from qgis.core import QgsFeature, QgsGeometry
+    source = QgsVectorLayer('Polygon?crs=EPSG:2056&field=name:string&field=flaeche:double',
+                            'neue_daten', 'memory')
+    features = []
+    for f in lyr.getFeatures():
+        if f['id'] == n_skip:
+            continue
+        new = QgsFeature(source.fields())
+        new.setGeometry(QgsGeometry(f.geometry()))
+        new.setAttributes([f['name'], float(f['flaeche'])])
+        features.append(new)
+    source.dataProvider().addFeatures(features)
+    QgsProject.instance().addMapLayer(source)
+    return source
+
+
+def update_dialog(plugin, lyr, source):
+    from pgversion.forms.incrementalLayerUpdate import IncrementalLayerUpdateDialog
+    plugin.iface.setActiveLayer(lyr)
+    dlg = IncrementalLayerUpdateDialog(plugin)
+    dlg.mMapLayerComboBox.setLayer(source)
+    return dlg
+
+
+def import_tables(db):
+    return db.val("SELECT count(*) FROM pg_tables WHERE tablename LIKE 'pgvs_import_%'")
+
+
+def test_incremental_update_shows_progress(plugin, parcels):
+    lyr = add(plugin, layer(parcels, 'user1'))
+    dlg = update_dialog(plugin, lyr, memory_copy(lyr))
+    values, texts = [], []
+    dlg.progressBar.valueChanged.connect(values.append)
+    original = dlg._status
+    dlg._status = lambda text, value=None: (texts.append(text), original(text, value))
+    dlg.doApply()
+    assert max(values) == 100                                   # import ran to the end
+    assert import_tables(parcels) == 0                          # temporary table is gone
+    assert any(t.startswith('Importing') for t in texts)
+    assert any(t.startswith('Comparing') for t in texts)
+    assert not dlg.running and dlg.progressBar.isHidden()
+    assert parcels.val('SELECT count(*) FROM parzellen_version', user='user1') == 4
+
+
+def test_incremental_update_cancel_during_import(plugin, parcels):
+    lyr = add(plugin, layer(parcels, 'user1'))
+    dlg = update_dialog(plugin, lyr, memory_copy(lyr))
+    dlg.BATCH = 1                     # one object per batch: cancel hits the import
+    dlg.progressBar.valueChanged.connect(lambda v: dlg.cancel() if v >= 25 and not dlg.cancelled else None)
+    dlg.doApply()
+    assert dlg.cancelled and not dlg.running
+    assert import_tables(parcels) == 0
+    assert parcels.val('SELECT count(*) FROM parzellen_version', user='user1') == 5
+    assert parcels.val('SELECT count(*) FROM versions.public_parzellen_version_log WHERE NOT commit') == 0
+    assert any('cancelled' in m[1] for m in plugin.iface.messages)
+
+
+def test_incremental_update_cancel_during_comparison(plugin, parcels, monkeypatch):
+    from qgis.PyQt.QtCore import QTimer
+    lyr = add(plugin, layer(parcels, 'user1'))
+    dlg = update_dialog(plugin, lyr, memory_copy(lyr))
+    # make the comparison slow enough to hit it with the cancel
+    monkeypatch.setattr(dlg, 'compare_statement',
+                        lambda: 'SELECT versions.pgvsincrementalupdate(%s, %s), pg_sleep(30)')
+    QTimer.singleShot(1500, dlg.cancel)
+    import time
+    started = time.monotonic()
+    dlg.doApply()
+    assert time.monotonic() - started < 15                     # server query was cancelled
+    assert dlg.cancelled and not dlg.running
+    assert import_tables(parcels) == 0
+    # one transaction: nothing of the comparison remains
+    assert parcels.val('SELECT count(*) FROM versions.public_parzellen_version_log WHERE NOT commit') == 0
+    assert any('cancelled' in m[1] for m in plugin.iface.messages)
+
+
+def test_incremental_update_reports_missing_columns(plugin, parcels, boxes):
+    lyr = add(plugin, layer(parcels, 'user1'))
+    source = QgsVectorLayer('Polygon?crs=EPSG:2056&field=name:string', 'ohne_flaeche', 'memory')
+    QgsProject.instance().addMapLayer(source)
+    dlg = update_dialog(plugin, lyr, source)
+    boxes.clear()
+    dlg.doApply()
+    assert any('lacks the columns: flaeche' in b[2] for b in boxes)
+    assert import_tables(parcels) == 0
+
+
+def test_incremental_update_transforms_crs(plugin, parcels):
+    """A source in another CRS is transformed to the CRS of the versioned layer."""
+    from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsFeature, QgsGeometry
+    lyr = add(plugin, layer(parcels, 'user1'))
+    source = QgsVectorLayer('Polygon?crs=EPSG:4326&field=name:string&field=flaeche:double', 'wgs', 'memory')
+    tr = QgsCoordinateTransform(lyr.crs(), QgsCoordinateReferenceSystem('EPSG:4326'), QgsProject.instance())
+    f = QgsFeature(source.fields())
+    g = QgsGeometry.fromWkt('POLYGON((2650000 1200000, 2650010 1200000, 2650010 1200010, 2650000 1200000))')
+    g.transform(tr)
+    f.setGeometry(g)
+    f.setAttributes(['weit weg', 1.0])
+    source.dataProvider().addFeatures([f])
+    QgsProject.instance().addMapLayer(source)
+    dlg = update_dialog(plugin, lyr, source)
+    dlg.doApply()
+    x = parcels.val("SELECT round(ST_XMin(geom)) FROM parzellen_version WHERE name = 'weit weg'", user='user1')
+    assert x == 2650000
