@@ -940,6 +940,11 @@ Weitere Informationen zu den Rechten finden Sie in der Hilfe und in sql/README.m
         <translation>pgvs auf Revision %s aktualisieren</translation>
     </message>
     <message>
+        <location filename="../pgVersionTools.py" line="214" />
+        <source>No connection to database {0}. Versioning is not available for its layers, reload the project to try again. Error: {1}</source>
+        <translation>Keine Verbindung zur Datenbank {0}. Die Versionierung steht für deren Ebenen nicht zur Verfügung, laden Sie das Projekt für einen neuen Versuch neu. Fehler: {1}</translation>
+    </message>
+    <message>
         <location filename="../pgVersionTools.py" line="196" />
         <source>No database connection established.</source>
         <translation>Es wurde keine Datenbankverbindung hergestellt.</translation>

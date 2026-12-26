@@ -941,6 +941,11 @@ Vous trouverez plus d'informations sur les droits dans l'aide et dans sql/README
         <translation>Mettre pgvs à niveau vers la révision %s</translation>
     </message>
     <message>
+        <location filename="../pgVersionTools.py" line="214" />
+        <source>No connection to database {0}. Versioning is not available for its layers, reload the project to try again. Error: {1}</source>
+        <translation>Aucune connexion à la base de données {0}. Le versionnement n'est pas disponible pour ses couches, rechargez le projet pour réessayer. Erreur : {1}</translation>
+    </message>
+    <message>
         <location filename="../pgVersionTools.py" line="196" />
         <source>No database connection established.</source>
         <translation>Aucune connexion à la base n'a été établie.</translation>

@@ -71,7 +71,7 @@ class DbObj:
     """
 
     def __init__(self, dsn=None, service=None, hostname=None, port=None,
-                 dbname=None, username=None, password=None):
+                 dbname=None, username=None, password=None, connect_timeout=None):
         if psycopg2 is None:
             raise DbError('The Python module psycopg2 is missing. '
                           'Please install it for the Python of QGIS.')
@@ -83,6 +83,7 @@ class DbObj:
             'dbname': dbname,
             'user': username,
             'password': password,
+            'connect_timeout': connect_timeout,
         }
         params = {k: v for k, v in params.items() if v not in (None, '')}
         try:

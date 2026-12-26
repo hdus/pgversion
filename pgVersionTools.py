@@ -28,6 +28,7 @@ from qgis.core import (
     QgsDataSourceUri,
     QgsFeature,
     QgsProject,
+    QgsSettings,
     QgsVectorLayer,
 )
 from qgis.PyQt.QtCore import QObject, Qt
@@ -162,30 +163,62 @@ class PgVersionTools(QObject):
         self.parent = parent
         self.iface = parent.iface
         self._dbs = {}
+        self._failed = {}       # connection key -> error of the last attempt
         self.vsCheck = None
 
     # -----------------------------------------------------------------
     # connections
     # -----------------------------------------------------------------
-    def db_for_uri(self, uri):
+    def db_for_uri(self, uri, background=False):
         """Cached connection for a QgsDataSourceUri.
 
         Handles pg_service, QGIS authentication configurations and asks
         for missing credentials like QGIS does.
+
+        background: the plugin looks at a layer on its own, without an
+        action of the user. A database that could not be reached before is
+        not tried again then, and the user is told only once.
         """
         key = uri.connectionInfo(False)
         db = self._dbs.get(key)
         if db is not None and not db.conn.closed:
             return db
+        if background and key in self._failed:
+            raise DbError(self._failed[key])
 
         try:
-            db = DbObj(dsn=uri.connectionInfo(True), service=uri.service() or None)
+            try:
+                db = self._connect(uri)
+            except DbError as error:
+                if uri.authConfigId():
+                    raise
+                db = self._ask_credentials(uri, str(error))
         except DbError as error:
-            if uri.authConfigId():
-                raise
-            db = self._ask_credentials(uri, str(error))
+            self._failed[key] = str(error)
+            if background:
+                self._report_unreachable(uri, error)
+            raise
+        self._failed.pop(key, None)
         self._dbs[key] = db
         return db
+
+    @staticmethod
+    def _connect(uri):
+        # same timeout as QGIS itself; a pg_service may define its own
+        timeout = None if uri.service() else QgsSettings().value(
+            'PostgreSQL/default_timeout', 30, type=int)
+        return DbObj(dsn=uri.connectionInfo(True), service=uri.service() or None,
+                     connect_timeout=timeout)
+
+    def _report_unreachable(self, uri, error):
+        self.iface.messageBar().pushMessage('PgVersion', self.tr(
+            'No connection to database {0}. Versioning is not available for its layers, '
+            'reload the project to try again. Error: {1}').format(
+                uri.database() or uri.service(), error), Qgis.MessageLevel.Warning, 0)
+
+    def forget_failures(self):
+        """Try unreachable databases again (new project)."""
+        self._failed.clear()
 
     def _ask_credentials(self, uri, message):
         realm = uri.connectionInfo(False)
@@ -193,22 +226,22 @@ class PgVersionTools(QObject):
         while True:
             ok, user, password = QgsCredentials.instance().get(realm, user, password, message)
             if not ok:
-                raise DbError(self.tr('No database connection established.'))
+                raise DbError(self.tr('No database connection established.') + '\n' + message.strip())
             uri.setUsername(user)
             uri.setPassword(password)
             try:
-                db = DbObj(dsn=uri.connectionInfo(True), service=uri.service() or None)
+                db = self._connect(uri)
             except DbError as error:
                 message = str(error)
                 continue
             QgsCredentials.instance().put(realm, user, password)
             return db
 
-    def layerDB(self, connectionName, layer):
+    def layerDB(self, connectionName, layer, background=False):
         """Connection of a layer (None for non-PostgreSQL layers)."""
         if not self.is_postgres(layer):
             return None
-        return self.db_for_uri(QgsDataSourceUri(layer.source()))
+        return self.db_for_uri(QgsDataSourceUri(layer.source()), background)
 
     def close_all(self):
         for db in self._dbs.values():
@@ -244,36 +277,39 @@ class PgVersionTools(QObject):
     # -----------------------------------------------------------------
     # pgvs metadata
     # -----------------------------------------------------------------
-    def versioned_table(self, layer):
+    def versioned_table(self, layer, background=False):
         """VersionedTable of a layer showing a *_version view or the
-        versioned table itself, else None."""
+        versioned table itself, else None (also without connection)."""
+        try:
+            return self._find_versioned_table(layer, background)
+        except DbError:
+            return None
+
+    def _find_versioned_table(self, layer, background):
         if not self.is_postgres(layer):
             return None
         table = self.layerTable(layer)
         if not table or table.lstrip().startswith('('):     # query layer (checkout, diff)
             return None
-        try:
-            db = self.layerDB('versioned_table', layer)
-            if not db.pgvs_installed():
-                return None
-            row = db.row("""
-                SELECT version_table_id, version_table_schema, version_table_name,
-                       version_view_name, version_view_pkey, version_view_geometry_column
-                  FROM versions.version_tables
-                 WHERE (version_view_schema = %(s)s AND version_view_name = %(t)s)
-                    OR (version_table_schema = %(s)s AND version_table_name = %(t)s)""",
-                         {'s': self.layerSchema(layer), 't': table})
-        except DbError:
+        db = self.layerDB('versioned_table', layer, background)
+        if not db.pgvs_installed():
             return None
+        row = db.row("""
+            SELECT version_table_id, version_table_schema, version_table_name,
+                   version_view_name, version_view_pkey, version_view_geometry_column
+              FROM versions.version_tables
+             WHERE (version_view_schema = %(s)s AND version_view_name = %(t)s)
+                OR (version_table_schema = %(s)s AND version_table_name = %(t)s)""",
+                     {'s': self.layerSchema(layer), 't': table})
         if row is None:
             return None
         return VersionedTable(row['version_table_id'], row['version_table_schema'],
                               row['version_table_name'], row['version_view_name'],
                               row['version_view_pkey'], row['version_view_geometry_column'])
 
-    def hasVersion(self, layer):
+    def hasVersion(self, layer, background=False):
         """True if the layer shows a *_version view of pgvs."""
-        vt = self.versioned_table(layer)
+        vt = self.versioned_table(layer, background)
         return vt is not None and self.layerTable(layer) == vt.view
 
     def versionExists(self, layer):
@@ -343,16 +379,17 @@ class PgVersionTools(QObject):
         return self.key_problem(layer) is None
 
     def isModified(self, layer):
-        """True if the current user has uncommitted changes in the layer."""
-        vt = self.versioned_table(layer)
-        if vt is None:
-            return False
+        """True if the current user has uncommitted changes in the layer,
+        None if the database cannot tell."""
         try:
-            return self.layerDB('isModified', layer).value(
+            vt = self._find_versioned_table(layer, True)
+            if vt is None:
+                return False
+            return self.layerDB('isModified', layer, True).value(
                 sql.SQL('SELECT EXISTS (SELECT 1 FROM {} '
                         'WHERE NOT commit AND project = versions.pgvs_user())').format(vt.log)) is True
         except DbError:
-            return False
+            return None
 
     def setModified(self, layer_ids):
         """Mark versioned layers with uncommitted changes with '(modified)'."""
@@ -360,8 +397,11 @@ class PgVersionTools(QObject):
             layer = QgsProject.instance().mapLayer(layer_id)
             if layer is None:
                 continue
+            modified = self.isModified(layer)
+            if modified is None:        # no connection: keep the mark as it is
+                continue
             name = layer.name().replace(' (modified)', '')
-            layer.setName(name + ' (modified)' if self.isModified(layer) else name)
+            layer.setName(name + ' (modified)' if modified else name)
 
     def vectorLayerExists(self, name):
         return any(layer.type() == Qgis.LayerType.Vector

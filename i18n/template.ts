@@ -927,6 +927,11 @@ Further information on rights management can be found in sql/README.md</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../pgVersionTools.py" line="214"/>
+        <source>No connection to database {0}. Versioning is not available for its layers, reload the project to try again. Error: {1}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location filename="../pgVersionTools.py" line="196"/>
         <source>No database connection established.</source>
         <translation type="unfinished"></translation>

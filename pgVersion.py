@@ -121,6 +121,7 @@ class PgVersion(QObject):
         self.iface.currentLayerChanged.connect(self.layer_changed)
         QgsProject.instance().layersAdded.connect(self.add_layers)
         QgsProject.instance().layerWillBeRemoved.connect(self.remove_layer)
+        QgsProject.instance().cleared.connect(self.tools.forget_failures)
 
         # layers of a project that was open before the plugin was loaded
         self.add_layers(QgsProject.instance().mapLayers().values())
@@ -135,7 +136,8 @@ class PgVersion(QObject):
 
         for signal, slot in ((self.iface.currentLayerChanged, self.layer_changed),
                              (QgsProject.instance().layersAdded, self.add_layers),
-                             (QgsProject.instance().layerWillBeRemoved, self.remove_layer)):
+                             (QgsProject.instance().layerWillBeRemoved, self.remove_layer),
+                             (QgsProject.instance().cleared, self.tools.forget_failures)):
             try:
                 signal.disconnect(slot)
             except TypeError:
@@ -184,7 +186,10 @@ class PgVersion(QObject):
             self.add_layer(layer)
 
     def add_layer(self, layer):
-        if layer.id() in self.layer_list or not self.tools.hasVersion(layer):
+        # invalid: QGIS itself could not open the layer, do not try once more
+        if layer.id() in self.layer_list or not layer.isValid():
+            return
+        if not self.tools.hasVersion(layer, background=True):
             return
         self.layer_list.append(layer.id())
         self.versioned_layers.append(layer)
@@ -212,6 +217,11 @@ class PgVersion(QObject):
     def _versioned_active_layer(self):
         """Active layer and its VersionedTable, with a message if it is not versioned."""
         layer = self.iface.activeLayer()
+        try:
+            self.tools.layerDB('active layer', layer)
+        except DbError as error:
+            self.tools.show_error(self.tr('DB error'), error)
+            return None, None
         versioned = self.tools.versioned_table(layer) if layer is not None else None
         if versioned is None or not self.tools.hasVersion(layer):
             QMessageBox.warning(None, self.tr('Warning'), self.tr('Please select a versioned layer!'))
